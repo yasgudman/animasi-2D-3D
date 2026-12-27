@@ -1,0 +1,740 @@
+[
+  {
+    "s": 0.28,
+    "e": 0.531,
+    "word": "Jam",
+    "key": false
+  },
+  {
+    "s": 0.531,
+    "e": 0.781,
+    "word": "dua",
+    "key": false
+  },
+  {
+    "s": 0.781,
+    "e": 1.115,
+    "word": "pagi,",
+    "key": true
+  },
+  {
+    "s": 1.115,
+    "e": 1.616,
+    "word": "jempol",
+    "key": false
+  },
+  {
+    "s": 1.616,
+    "e": 1.867,
+    "word": "gua",
+    "key": false
+  },
+  {
+    "s": 1.867,
+    "e": 2.452,
+    "word": "beneran",
+    "key": false
+  },
+  {
+    "s": 2.452,
+    "e": 3.12,
+    "word": "kepleset,",
+    "key": true
+  },
+  {
+    "s": 3.12,
+    "e": 3.788,
+    "word": "kepencet",
+    "key": false
+  },
+  {
+    "s": 3.788,
+    "e": 4.256,
+    "word": "like!",
+    "key": true
+  },
+  {
+    "s": 5.2,
+    "e": 5.534,
+    "word": "Panik",
+    "key": true
+  },
+  {
+    "s": 5.534,
+    "e": 6.043,
+    "word": "banget!",
+    "key": true
+  },
+  {
+    "s": 6.043,
+    "e": 6.243,
+    "word": "Gua",
+    "key": false
+  },
+  {
+    "s": 6.243,
+    "e": 6.778,
+    "word": "langsung",
+    "key": false
+  },
+  {
+    "s": 6.778,
+    "e": 6.979,
+    "word": "tap",
+    "key": false
+  },
+  {
+    "s": 6.979,
+    "e": 7.38,
+    "word": "unlike",
+    "key": true
+  },
+  {
+    "s": 7.38,
+    "e": 8.115,
+    "word": "berkali-kali,",
+    "key": false
+  },
+  {
+    "s": 8.115,
+    "e": 8.65,
+    "word": "berharap",
+    "key": false
+  },
+  {
+    "s": 8.65,
+    "e": 8.851,
+    "word": "gak",
+    "key": false
+  },
+  {
+    "s": 8.851,
+    "e": 9.493,
+    "word": "ketahuan.",
+    "key": true
+  },
+  {
+    "s": 10.22,
+    "e": 10.678,
+    "word": "Telat.",
+    "key": true
+  },
+  {
+    "s": 10.678,
+    "e": 10.886,
+    "word": "Jam",
+    "key": false
+  },
+  {
+    "s": 10.886,
+    "e": 11.095,
+    "word": "dua",
+    "key": false
+  },
+  {
+    "s": 11.095,
+    "e": 11.442,
+    "word": "lewat",
+    "key": false
+  },
+  {
+    "s": 11.442,
+    "e": 11.789,
+    "word": "empat",
+    "key": false
+  },
+  {
+    "s": 11.789,
+    "e": 12.136,
+    "word": "belas,",
+    "key": false
+  },
+  {
+    "s": 12.136,
+    "e": 12.691,
+    "word": "temennya",
+    "key": false
+  },
+  {
+    "s": 12.691,
+    "e": 12.968,
+    "word": "udah",
+    "key": false
+  },
+  {
+    "s": 12.968,
+    "e": 13.385,
+    "word": "keburu",
+    "key": false
+  },
+  {
+    "s": 13.385,
+    "e": 13.662,
+    "word": "liat,",
+    "key": false
+  },
+  {
+    "s": 13.662,
+    "e": 14.01,
+    "word": "terus",
+    "key": false
+  },
+  {
+    "s": 14.01,
+    "e": 14.565,
+    "word": "ngabarin",
+    "key": true
+  },
+  {
+    "s": 14.565,
+    "e": 14.884,
+    "word": "dia.",
+    "key": true
+  },
+  {
+    "s": 15.3,
+    "e": 15.825,
+    "word": "Paginya",
+    "key": false
+  },
+  {
+    "s": 15.825,
+    "e": 16.05,
+    "word": "jam",
+    "key": false
+  },
+  {
+    "s": 16.05,
+    "e": 16.425,
+    "word": "tujuh,",
+    "key": false
+  },
+  {
+    "s": 16.425,
+    "e": 16.65,
+    "word": "gua",
+    "key": false
+  },
+  {
+    "s": 16.65,
+    "e": 16.875,
+    "word": "cek",
+    "key": false
+  },
+  {
+    "s": 16.875,
+    "e": 17.295,
+    "word": "lagi.",
+    "key": false
+  },
+  {
+    "s": 17.295,
+    "e": 17.894,
+    "word": "Pengguna",
+    "key": true
+  },
+  {
+    "s": 17.894,
+    "e": 18.269,
+    "word": "tidak",
+    "key": true
+  },
+  {
+    "s": 18.269,
+    "e": 19.064,
+    "word": "ditemukan.",
+    "key": true
+  },
+  {
+    "s": 19.064,
+    "e": 19.289,
+    "word": "Gua",
+    "key": false
+  },
+  {
+    "s": 19.289,
+    "e": 19.934,
+    "word": "di-block.",
+    "key": true
+  },
+  {
+    "s": 22.35,
+    "e": 22.505,
+    "word": "Di",
+    "key": false
+  },
+  {
+    "s": 22.505,
+    "e": 22.894,
+    "word": "kelas,",
+    "key": false
+  },
+  {
+    "s": 22.894,
+    "e": 23.282,
+    "word": "semua",
+    "key": false
+  },
+  {
+    "s": 23.282,
+    "e": 23.904,
+    "word": "mendadak",
+    "key": false
+  },
+  {
+    "s": 23.904,
+    "e": 24.37,
+    "word": "terasa",
+    "key": false
+  },
+  {
+    "s": 24.37,
+    "e": 24.883,
+    "word": "hampa.",
+    "key": true
+  },
+  {
+    "s": 24.883,
+    "e": 25.349,
+    "word": "Palduy",
+    "key": true
+  },
+  {
+    "s": 25.349,
+    "e": 25.738,
+    "word": "lewat",
+    "key": false
+  },
+  {
+    "s": 25.738,
+    "e": 25.893,
+    "word": "di",
+    "key": false
+  },
+  {
+    "s": 25.893,
+    "e": 26.282,
+    "word": "depan",
+    "key": false
+  },
+  {
+    "s": 26.282,
+    "e": 26.515,
+    "word": "gua,",
+    "key": false
+  },
+  {
+    "s": 26.515,
+    "e": 26.903,
+    "word": "tanpa",
+    "key": false
+  },
+  {
+    "s": 26.903,
+    "e": 27.37,
+    "word": "nengok",
+    "key": true
+  },
+  {
+    "s": 27.37,
+    "e": 27.914,
+    "word": "sedikit",
+    "key": false
+  },
+  {
+    "s": 27.914,
+    "e": 28.271,
+    "word": "pun.",
+    "key": false
+  },
+  {
+    "s": 30.4,
+    "e": 31.078,
+    "word": "Malemnya,",
+    "key": false
+  },
+  {
+    "s": 31.078,
+    "e": 31.333,
+    "word": "gua",
+    "key": false
+  },
+  {
+    "s": 31.333,
+    "e": 32.096,
+    "word": "beranikan",
+    "key": false
+  },
+  {
+    "s": 32.096,
+    "e": 32.435,
+    "word": "diri",
+    "key": false
+  },
+  {
+    "s": 32.435,
+    "e": 33.029,
+    "word": "nge-chat",
+    "key": true
+  },
+  {
+    "s": 33.029,
+    "e": 33.419,
+    "word": "dia.",
+    "key": true
+  },
+  {
+    "s": 33.419,
+    "e": 33.928,
+    "word": "Ngetik,",
+    "key": true
+  },
+  {
+    "s": 33.928,
+    "e": 34.352,
+    "word": "hapus,",
+    "key": true
+  },
+  {
+    "s": 34.352,
+    "e": 34.776,
+    "word": "ketik",
+    "key": false
+  },
+  {
+    "s": 34.776,
+    "e": 35.251,
+    "word": "lagi.",
+    "key": false
+  },
+  {
+    "s": 36.1,
+    "e": 36.67,
+    "word": "Akhirnya",
+    "key": false
+  },
+  {
+    "s": 36.67,
+    "e": 36.883,
+    "word": "gua",
+    "key": false
+  },
+  {
+    "s": 36.883,
+    "e": 37.353,
+    "word": "kirim.",
+    "key": true
+  },
+  {
+    "s": 37.353,
+    "e": 37.567,
+    "word": "Dul,",
+    "key": false
+  },
+  {
+    "s": 37.567,
+    "e": 37.78,
+    "word": "ini",
+    "key": false
+  },
+  {
+    "s": 37.78,
+    "e": 38.065,
+    "word": "Nara",
+    "key": true
+  },
+  {
+    "s": 38.065,
+    "e": 38.635,
+    "word": "Kelompok",
+    "key": false
+  },
+  {
+    "s": 38.635,
+    "e": 39.105,
+    "word": "tujuh.",
+    "key": false
+  },
+  {
+    "s": 39.105,
+    "e": 39.389,
+    "word": "Yang",
+    "key": false
+  },
+  {
+    "s": 39.389,
+    "e": 39.888,
+    "word": "semalem",
+    "key": false
+  },
+  {
+    "s": 39.888,
+    "e": 40.457,
+    "word": "kepencet",
+    "key": false
+  },
+  {
+    "s": 40.457,
+    "e": 40.742,
+    "word": "like",
+    "key": false
+  },
+  {
+    "s": 40.742,
+    "e": 40.956,
+    "word": "itu",
+    "key": false
+  },
+  {
+    "s": 40.956,
+    "e": 41.283,
+    "word": "gua.",
+    "key": false
+  },
+  {
+    "s": 41.283,
+    "e": 41.497,
+    "word": "Gua",
+    "key": false
+  },
+  {
+    "s": 41.497,
+    "e": 41.853,
+    "word": "stalk",
+    "key": false
+  },
+  {
+    "s": 41.853,
+    "e": 42.536,
+    "word": "kejauhan.",
+    "key": false
+  },
+  {
+    "s": 42.536,
+    "e": 42.821,
+    "word": "Maaf",
+    "key": true
+  },
+  {
+    "s": 42.821,
+    "e": 42.964,
+    "word": "ya,",
+    "key": false
+  },
+  {
+    "s": 42.964,
+    "e": 43.32,
+    "word": "bikin",
+    "key": false
+  },
+  {
+    "s": 43.32,
+    "e": 43.462,
+    "word": "lu",
+    "key": false
+  },
+  {
+    "s": 43.462,
+    "e": 43.932,
+    "word": "risih.",
+    "key": true
+  },
+  {
+    "s": 44.08,
+    "e": 44.514,
+    "word": "Centang",
+    "key": true
+  },
+  {
+    "s": 44.514,
+    "e": 44.861,
+    "word": "biru.",
+    "key": true
+  },
+  {
+    "s": 44.861,
+    "e": 45.046,
+    "word": "Dia",
+    "key": false
+  },
+  {
+    "s": 45.046,
+    "e": 45.294,
+    "word": "lagi",
+    "key": false
+  },
+  {
+    "s": 45.294,
+    "e": 45.889,
+    "word": "mengetik.",
+    "key": true
+  },
+  {
+    "s": 45.889,
+    "e": 46.323,
+    "word": "Jantung",
+    "key": true
+  },
+  {
+    "s": 46.323,
+    "e": 46.509,
+    "word": "gua",
+    "key": false
+  },
+  {
+    "s": 46.509,
+    "e": 46.942,
+    "word": "rasanya",
+    "key": false
+  },
+  {
+    "s": 46.942,
+    "e": 47.128,
+    "word": "mau",
+    "key": false
+  },
+  {
+    "s": 47.128,
+    "e": 47.537,
+    "word": "copot.",
+    "key": true
+  },
+  {
+    "s": 49.18,
+    "e": 49.549,
+    "word": "Jujur",
+    "key": true
+  },
+  {
+    "s": 49.549,
+    "e": 49.917,
+    "word": "kaget,",
+    "key": true
+  },
+  {
+    "s": 49.917,
+    "e": 50.212,
+    "word": "tapi",
+    "key": false
+  },
+  {
+    "s": 50.212,
+    "e": 50.729,
+    "word": "makasih",
+    "key": true
+  },
+  {
+    "s": 50.729,
+    "e": 51.024,
+    "word": "udah",
+    "key": false
+  },
+  {
+    "s": 51.024,
+    "e": 51.658,
+    "word": "ngomong.",
+    "key": false
+  },
+  {
+    "s": 51.658,
+    "e": 51.953,
+    "word": "Lain",
+    "key": false
+  },
+  {
+    "s": 51.953,
+    "e": 52.248,
+    "word": "kali",
+    "key": false
+  },
+  {
+    "s": 52.248,
+    "e": 52.543,
+    "word": "kalo",
+    "key": false
+  },
+  {
+    "s": 52.543,
+    "e": 52.764,
+    "word": "mau",
+    "key": false
+  },
+  {
+    "s": 52.764,
+    "e": 52.985,
+    "word": "tau",
+    "key": false
+  },
+  {
+    "s": 52.985,
+    "e": 53.428,
+    "word": "apa-apa,",
+    "key": false
+  },
+  {
+    "s": 53.428,
+    "e": 53.797,
+    "word": "tanya",
+    "key": true
+  },
+  {
+    "s": 53.797,
+    "e": 54.018,
+    "word": "gua",
+    "key": false
+  },
+  {
+    "s": 54.018,
+    "e": 54.357,
+    "word": "aja.",
+    "key": true
+  },
+  {
+    "s": 55.15,
+    "e": 55.367,
+    "word": "Dan",
+    "key": false
+  },
+  {
+    "s": 55.367,
+    "e": 55.73,
+    "word": "malam",
+    "key": false
+  },
+  {
+    "s": 55.73,
+    "e": 55.947,
+    "word": "itu,",
+    "key": false
+  },
+  {
+    "s": 55.947,
+    "e": 56.382,
+    "word": "palduy",
+    "key": true
+  },
+  {
+    "s": 56.382,
+    "e": 56.889,
+    "word": "pratama",
+    "key": true
+  },
+  {
+    "s": 56.889,
+    "e": 57.251,
+    "word": "mulai",
+    "key": false
+  },
+  {
+    "s": 57.251,
+    "e": 57.903,
+    "word": "mengikuti",
+    "key": true
+  },
+  {
+    "s": 57.903,
+    "e": 58.381,
+    "word": "balik.",
+    "key": true
+  }
+]

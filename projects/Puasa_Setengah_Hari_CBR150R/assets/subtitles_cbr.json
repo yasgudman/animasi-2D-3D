@@ -1,0 +1,698 @@
+[
+  {
+    "s": 0.18,
+    "e": 0.37,
+    "word": "Jam",
+    "key": false
+  },
+  {
+    "s": 0.37,
+    "e": 0.73,
+    "word": "sembilan",
+    "key": false
+  },
+  {
+    "s": 0.73,
+    "e": 1.22,
+    "word": "malem,",
+    "key": false
+  },
+  {
+    "s": 1.43,
+    "e": 1.63,
+    "word": "gua",
+    "key": false
+  },
+  {
+    "s": 1.63,
+    "e": 1.87,
+    "word": "lagi",
+    "key": false
+  },
+  {
+    "s": 1.87,
+    "e": 2.29,
+    "word": "ngebut",
+    "key": true
+  },
+  {
+    "s": 2.29,
+    "e": 3.31,
+    "word": "sekenceng-kencengnya",
+    "key": false
+  },
+  {
+    "s": 3.31,
+    "e": 3.51,
+    "word": "naik",
+    "key": false
+  },
+  {
+    "s": 3.51,
+    "e": 4.12,
+    "word": "CBR,",
+    "key": true
+  },
+  {
+    "s": 4.37,
+    "e": 4.63,
+    "word": "bukan",
+    "key": false
+  },
+  {
+    "s": 4.63,
+    "e": 4.85,
+    "word": "karena",
+    "key": false
+  },
+  {
+    "s": 4.85,
+    "e": 5.01,
+    "word": "mau",
+    "key": false
+  },
+  {
+    "s": 5.01,
+    "e": 5.46,
+    "word": "balapan.",
+    "key": true
+  },
+  {
+    "s": 6.13,
+    "e": 6.56,
+    "word": "Tapi",
+    "key": false
+  },
+  {
+    "s": 6.81,
+    "e": 7.01,
+    "word": "karena",
+    "key": false
+  },
+  {
+    "s": 7.01,
+    "e": 7.27,
+    "word": "gua",
+    "key": false
+  },
+  {
+    "s": 7.27,
+    "e": 7.65,
+    "word": "barusan",
+    "key": false
+  },
+  {
+    "s": 7.65,
+    "e": 8.09,
+    "word": "ketahuan",
+    "key": true
+  },
+  {
+    "s": 8.09,
+    "e": 8.27,
+    "word": "beli",
+    "key": false
+  },
+  {
+    "s": 8.27,
+    "e": 8.78,
+    "word": "ketoprak,",
+    "key": true
+  },
+  {
+    "s": 8.97,
+    "e": 9.31,
+    "word": "padahal",
+    "key": false
+  },
+  {
+    "s": 9.31,
+    "e": 9.47,
+    "word": "dari",
+    "key": false
+  },
+  {
+    "s": 9.47,
+    "e": 9.81,
+    "word": "pagi",
+    "key": false
+  },
+  {
+    "s": 9.81,
+    "e": 9.95,
+    "word": "gua",
+    "key": false
+  },
+  {
+    "s": 9.95,
+    "e": 10.09,
+    "word": "udah",
+    "key": false
+  },
+  {
+    "s": 10.09,
+    "e": 10.55,
+    "word": "sok-sokan",
+    "key": true
+  },
+  {
+    "s": 10.55,
+    "e": 10.73,
+    "word": "bilang",
+    "key": false
+  },
+  {
+    "s": 10.73,
+    "e": 10.89,
+    "word": "ke",
+    "key": false
+  },
+  {
+    "s": 10.89,
+    "e": 11.13,
+    "word": "pacar",
+    "key": true
+  },
+  {
+    "s": 11.13,
+    "e": 11.37,
+    "word": "gua",
+    "key": false
+  },
+  {
+    "s": 11.37,
+    "e": 11.71,
+    "word": "kalo",
+    "key": false
+  },
+  {
+    "s": 11.71,
+    "e": 11.89,
+    "word": "gua",
+    "key": false
+  },
+  {
+    "s": 11.89,
+    "e": 12.07,
+    "word": "lagi",
+    "key": false
+  },
+  {
+    "s": 12.07,
+    "e": 12.48,
+    "word": "puasa.",
+    "key": true
+  },
+  {
+    "s": 13.18,
+    "e": 13.33,
+    "word": "Pas",
+    "key": false
+  },
+  {
+    "s": 13.33,
+    "e": 13.71,
+    "word": "abangnya",
+    "key": false
+  },
+  {
+    "s": 13.71,
+    "e": 13.85,
+    "word": "lagi",
+    "key": false
+  },
+  {
+    "s": 13.85,
+    "e": 14.09,
+    "word": "ngasih",
+    "key": false
+  },
+  {
+    "s": 14.09,
+    "e": 14.62,
+    "word": "kerupuk,",
+    "key": true
+  },
+  {
+    "s": 14.89,
+    "e": 15.07,
+    "word": "eh",
+    "key": false
+  },
+  {
+    "s": 15.07,
+    "e": 15.45,
+    "word": "dia",
+    "key": false
+  },
+  {
+    "s": 15.45,
+    "e": 15.67,
+    "word": "malah",
+    "key": false
+  },
+  {
+    "s": 15.67,
+    "e": 15.95,
+    "word": "lewat",
+    "key": false
+  },
+  {
+    "s": 15.95,
+    "e": 16.21,
+    "word": "depan",
+    "key": false
+  },
+  {
+    "s": 16.21,
+    "e": 16.68,
+    "word": "gerobak,",
+    "key": true
+  },
+  {
+    "s": 16.83,
+    "e": 17.19,
+    "word": "langsung",
+    "key": false
+  },
+  {
+    "s": 17.19,
+    "e": 17.55,
+    "word": "difoto",
+    "key": true
+  },
+  {
+    "s": 17.55,
+    "e": 17.91,
+    "word": "buat",
+    "key": false
+  },
+  {
+    "s": 17.91,
+    "e": 18.11,
+    "word": "barang",
+    "key": false
+  },
+  {
+    "s": 18.11,
+    "e": 18.52,
+    "word": "bukti.",
+    "key": true
+  },
+  {
+    "s": 21.1,
+    "e": 21.59,
+    "word": "Sekarang",
+    "key": false
+  },
+  {
+    "s": 21.59,
+    "e": 21.87,
+    "word": "kepala",
+    "key": false
+  },
+  {
+    "s": 21.87,
+    "e": 22.01,
+    "word": "gua",
+    "key": false
+  },
+  {
+    "s": 22.01,
+    "e": 22.35,
+    "word": "rasanya",
+    "key": false
+  },
+  {
+    "s": 22.35,
+    "e": 22.49,
+    "word": "mau",
+    "key": false
+  },
+  {
+    "s": 22.49,
+    "e": 23.02,
+    "word": "meledak.",
+    "key": true
+  },
+  {
+    "s": 23.13,
+    "e": 23.27,
+    "word": "Mau",
+    "key": false
+  },
+  {
+    "s": 23.27,
+    "e": 23.47,
+    "word": "buang",
+    "key": false
+  },
+  {
+    "s": 23.47,
+    "e": 23.97,
+    "word": "ketopraknya",
+    "key": true
+  },
+  {
+    "s": 23.97,
+    "e": 24.48,
+    "word": "sayang,",
+    "key": true
+  },
+  {
+    "s": 24.63,
+    "e": 24.77,
+    "word": "udah",
+    "key": false
+  },
+  {
+    "s": 24.77,
+    "e": 24.97,
+    "word": "bayar",
+    "key": false
+  },
+  {
+    "s": 24.97,
+    "e": 25.068,
+    "word": "lima",
+    "key": false
+  },
+  {
+    "s": 25.068,
+    "e": 25.19,
+    "word": "belas",
+    "key": false
+  },
+  {
+    "s": 25.19,
+    "e": 25.74,
+    "word": "ribu.",
+    "key": true
+  },
+  {
+    "s": 25.91,
+    "e": 26.05,
+    "word": "Mau",
+    "key": false
+  },
+  {
+    "s": 26.05,
+    "e": 26.27,
+    "word": "dibawa",
+    "key": false
+  },
+  {
+    "s": 26.27,
+    "e": 26.67,
+    "word": "pulang,",
+    "key": false
+  },
+  {
+    "s": 26.67,
+    "e": 27.01,
+    "word": "nyawa",
+    "key": true
+  },
+  {
+    "s": 27.01,
+    "e": 27.29,
+    "word": "gua",
+    "key": false
+  },
+  {
+    "s": 27.29,
+    "e": 27.49,
+    "word": "yang",
+    "key": false
+  },
+  {
+    "s": 27.49,
+    "e": 27.86,
+    "word": "melayang.",
+    "key": true
+  },
+  {
+    "s": 28.13,
+    "e": 28.33,
+    "word": "Tiap",
+    "key": false
+  },
+  {
+    "s": 28.33,
+    "e": 28.53,
+    "word": "liat",
+    "key": false
+  },
+  {
+    "s": 28.53,
+    "e": 28.77,
+    "word": "lampu",
+    "key": false
+  },
+  {
+    "s": 28.77,
+    "e": 28.99,
+    "word": "motor",
+    "key": false
+  },
+  {
+    "s": 28.99,
+    "e": 29.17,
+    "word": "di",
+    "key": false
+  },
+  {
+    "s": 29.17,
+    "e": 29.64,
+    "word": "spion,",
+    "key": true
+  },
+  {
+    "s": 29.83,
+    "e": 29.95,
+    "word": "gua",
+    "key": false
+  },
+  {
+    "s": 29.95,
+    "e": 30.19,
+    "word": "kira",
+    "key": false
+  },
+  {
+    "s": 30.19,
+    "e": 30.31,
+    "word": "dia",
+    "key": false
+  },
+  {
+    "s": 30.31,
+    "e": 30.84,
+    "word": "ngejar.",
+    "key": true
+  },
+  {
+    "s": 31.09,
+    "e": 31.31,
+    "word": "Gas",
+    "key": false
+  },
+  {
+    "s": 31.31,
+    "e": 31.82,
+    "word": "mentok,",
+    "key": true
+  },
+  {
+    "s": 31.95,
+    "e": 32.27,
+    "word": "pokoknya",
+    "key": false
+  },
+  {
+    "s": 32.27,
+    "e": 32.51,
+    "word": "harus",
+    "key": false
+  },
+  {
+    "s": 32.51,
+    "e": 32.75,
+    "word": "nyampe",
+    "key": false
+  },
+  {
+    "s": 32.75,
+    "e": 33.03,
+    "word": "kosan",
+    "key": false
+  },
+  {
+    "s": 33.03,
+    "e": 33.4,
+    "word": "duluan!",
+    "key": true
+  },
+  {
+    "s": 35.23,
+    "e": 35.67,
+    "word": "Akhirnya",
+    "key": false
+  },
+  {
+    "s": 35.67,
+    "e": 36.01,
+    "word": "nyampe",
+    "key": false
+  },
+  {
+    "s": 36.01,
+    "e": 36.25,
+    "word": "gerbang",
+    "key": false
+  },
+  {
+    "s": 36.25,
+    "e": 36.72,
+    "word": "kosan,",
+    "key": false
+  },
+  {
+    "s": 36.91,
+    "e": 37.28,
+    "word": "aman.",
+    "key": true
+  },
+  {
+    "s": 37.67,
+    "e": 37.79,
+    "word": "Masih",
+    "key": false
+  },
+  {
+    "s": 37.79,
+    "e": 38.03,
+    "word": "sempet",
+    "key": false
+  },
+  {
+    "s": 38.03,
+    "e": 38.29,
+    "word": "umpetin",
+    "key": true
+  },
+  {
+    "s": 38.29,
+    "e": 38.94,
+    "word": "ketopraknya.",
+    "key": true
+  },
+  {
+    "s": 42.06,
+    "e": 42.33,
+    "word": "Baru",
+    "key": false
+  },
+  {
+    "s": 42.33,
+    "e": 42.47,
+    "word": "aja",
+    "key": false
+  },
+  {
+    "s": 42.47,
+    "e": 42.63,
+    "word": "mau",
+    "key": false
+  },
+  {
+    "s": 42.63,
+    "e": 43.06,
+    "word": "turun,",
+    "key": false
+  },
+  {
+    "s": 43.25,
+    "e": 43.53,
+    "word": "ternyata",
+    "key": false
+  },
+  {
+    "s": 43.53,
+    "e": 43.71,
+    "word": "dia",
+    "key": false
+  },
+  {
+    "s": 43.71,
+    "e": 43.83,
+    "word": "udah",
+    "key": false
+  },
+  {
+    "s": 43.83,
+    "e": 44.13,
+    "word": "nunggu",
+    "key": true
+  },
+  {
+    "s": 44.13,
+    "e": 44.25,
+    "word": "di",
+    "key": false
+  },
+  {
+    "s": 44.25,
+    "e": 44.41,
+    "word": "depan",
+    "key": false
+  },
+  {
+    "s": 44.41,
+    "e": 44.78,
+    "word": "gerbang.",
+    "key": true
+  },
+  {
+    "s": 44.95,
+    "e": 45.23,
+    "word": "Sambil",
+    "key": false
+  },
+  {
+    "s": 45.23,
+    "e": 45.41,
+    "word": "bawa",
+    "key": false
+  },
+  {
+    "s": 45.41,
+    "e": 45.61,
+    "word": "foto",
+    "key": true
+  },
+  {
+    "s": 45.61,
+    "e": 45.91,
+    "word": "gua",
+    "key": false
+  },
+  {
+    "s": 45.91,
+    "e": 46.29,
+    "word": "lagi",
+    "key": false
+  },
+  {
+    "s": 46.29,
+    "e": 46.55,
+    "word": "pegang",
+    "key": false
+  },
+  {
+    "s": 46.55,
+    "e": 46.9,
+    "word": "kerupuk.",
+    "key": true
+  }
+]

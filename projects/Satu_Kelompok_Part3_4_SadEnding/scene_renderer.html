@@ -1,0 +1,3545 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8" />
+<title>Satu Kelompok - Part 3 & 4 Renderer (60s)</title>
+<link rel="stylesheet" href="assets/fonts/local_fonts.css" />
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 1080px;
+    height: 1920px;
+    overflow: hidden;
+    background: #0d0a1a;
+    font-family: 'Plus Jakarta Sans', 'Fredoka', sans-serif;
+  }
+  canvas {
+    display: block;
+    width: 1080px;
+    height: 1920px;
+  }
+</style>
+</head>
+<body>
+<canvas id="c" width="1080" height="1920"></canvas>
+<script>
+const W = 1080;
+const H = 1920;
+const FPS = 30;
+const DURATION = 72;
+const TOTAL_FRAMES = DURATION * FPS; // 2160 frames
+
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+
+// Half-res offscreen canvas for fast depth-of-field blur
+const HW = 540, HH = 960;
+const bgHalf = document.createElement('canvas');
+bgHalf.width = HW;
+bgHalf.height = HH;
+const bgHalfCtx = bgHalf.getContext('2d');
+
+// Dual-layer buffers for smooth transitions
+const layerA = document.createElement('canvas');
+layerA.width = W; layerA.height = H;
+const ctxA = layerA.getContext('2d');
+
+const layerB = document.createElement('canvas');
+layerB.width = W; layerB.height = H;
+const ctxB = layerB.getContext('2d');
+
+// Optional untouched WhatsApp logo image (used ONLY if assets/logo-wa.png exists)
+const waLogoImg = new Image();
+let waLogoLoaded = false;
+waLogoImg.onload = () => { waLogoLoaded = true; };
+waLogoImg.onerror = () => { waLogoLoaded = false; };
+waLogoImg.src = 'assets/logo-wa.png';
+
+const INK = '#261838';
+const FONT_DISPLAY = '"Fredoka", sans-serif';
+const FONT_UI = '"Plus Jakarta Sans", sans-serif';
+
+// ===== MATH & EASING =====
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+const invLerp = (a, b, v) => clamp((v - a) / (b - a), 0, 1);
+const easeOutCubic = t => 1 - Math.pow(1 - clamp(t, 0, 1), 3);
+const easeInCubic = t => Math.pow(clamp(t, 0, 1), 3);
+const easeInOutCubic = t => {
+  t = clamp(t, 0, 1);
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+};
+const easeOutBack = t => {
+  t = clamp(t, 0, 1);
+  const c1 = 1.70158, c3 = c1 + 1;
+  return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+};
+const easeOutElastic = t => {
+  t = clamp(t, 0, 1);
+  if (t === 0 || t === 1) return t;
+  return Math.pow(2, -10 * t) * Math.sin((t * 10 - 0.75) * (2 * Math.PI) / 3) + 1;
+};
+
+function hash(n) {
+  const x = Math.sin(n * 127.1 + 311.7) * 43758.5453123;
+  return x - Math.floor(x);
+}
+
+// ===== DRAWING PRIMITIVES =====
+function roundRectPath(c, x, y, w, h, r) {
+  r = Math.min(r, w / 2, h / 2);
+  c.beginPath();
+  c.moveTo(x + r, y);
+  c.lineTo(x + w - r, y);
+  c.quadraticCurveTo(x + w, y, x + w, y + r);
+  c.lineTo(x + w, y + h - r);
+  c.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  c.lineTo(x + r, y + h);
+  c.quadraticCurveTo(x, y + h, x, y + h - r);
+  c.lineTo(x, y + r);
+  c.quadraticCurveTo(x, y, x + r, y);
+  c.closePath();
+}
+
+function drawSparkle(c, x, y, r, color = '#FFF5B8', alpha = 1, rot = 0) {
+  if (alpha <= 0.01 || r <= 0.5) return;
+  c.save();
+  c.translate(x, y);
+  c.rotate(rot);
+  c.globalAlpha = alpha;
+  c.fillStyle = color;
+  c.beginPath();
+  c.moveTo(0, -r);
+  c.quadraticCurveTo(r * 0.14, -r * 0.14, r, 0);
+  c.quadraticCurveTo(r * 0.14, r * 0.14, 0, r);
+  c.quadraticCurveTo(-r * 0.14, r * 0.14, -r, 0);
+  c.quadraticCurveTo(-r * 0.14, -r * 0.14, 0, -r);
+  c.closePath();
+  c.fill();
+  c.restore();
+}
+
+function drawHeart(c, x, y, size, fill = '#FF6B9E', stroke = INK, lineW = 3, alpha = 1, rot = 0) {
+  if (alpha <= 0.01) return;
+  c.save();
+  c.translate(x, y);
+  c.rotate(rot);
+  c.globalAlpha = alpha;
+  const s = size;
+  c.beginPath();
+  c.moveTo(0, s * 0.32);
+  c.bezierCurveTo(-s * 0.12, -s * 0.18, -s * 0.96, -s * 0.18, -s * 0.96, s * 0.40);
+  c.bezierCurveTo(-s * 0.96, s * 0.95, -s * 0.25, s * 1.28, 0, s * 1.56);
+  c.bezierCurveTo(s * 0.25, s * 1.28, s * 0.96, s * 0.95, s * 0.96, s * 0.40);
+  c.bezierCurveTo(s * 0.96, -s * 0.18, s * 0.12, -s * 0.18, 0, s * 0.32);
+  c.closePath();
+  if (fill) {
+    c.fillStyle = fill;
+    c.fill();
+  }
+  if (stroke && lineW > 0) {
+    c.strokeStyle = stroke;
+    c.lineWidth = lineW;
+    c.lineJoin = 'round';
+    c.stroke();
+  }
+  c.restore();
+}
+
+function drawSweatDrop(c, x, y, s = 1, alpha = 1, rot = 0) {
+  if (alpha <= 0.01) return;
+  c.save();
+  c.translate(x, y);
+  c.rotate(rot);
+  c.scale(s, s);
+  c.globalAlpha = alpha;
+  const g = c.createLinearGradient(0, -24, 0, 20);
+  g.addColorStop(0, '#E8F8FF');
+  g.addColorStop(1, '#79D1FF');
+  c.fillStyle = g;
+  c.strokeStyle = INK;
+  c.lineWidth = 4.5;
+  c.beginPath();
+  c.moveTo(0, -26);
+  c.bezierCurveTo(18, -2, 22, 16, 0, 24);
+  c.bezierCurveTo(-22, 16, -18, -2, 0, -26);
+  c.closePath();
+  c.fill();
+  c.stroke();
+  c.fillStyle = '#FFFFFF';
+  c.beginPath();
+  c.ellipse(-6, 4, 3.5, 7, -0.3, 0, Math.PI * 2);
+  c.fill();
+  c.restore();
+}
+
+// Cracked / Breaking Heart helper (Scene 4!)
+function drawCrackedHeart(c, x, y, size, crackP = 0, splitP = 0) {
+  c.save();
+  c.translate(x, y);
+  const s = size;
+
+  const drawHalf = (side) => {
+    c.save();
+    const dx = side * splitP * 38;
+    const dy = splitP * 26;
+    const rot = side * splitP * 0.24;
+    c.translate(dx, dy);
+    c.rotate(rot);
+
+    // Clip to left or right jagged crack half
+    c.beginPath();
+    if (side < 0) {
+      c.moveTo(-s * 1.4, -s * 0.5);
+      c.lineTo(0, -s * 0.5);
+      c.lineTo(-s * 0.14, s * 0.35);
+      c.lineTo(s * 0.12, s * 0.68);
+      c.lineTo(-s * 0.10, s * 1.02);
+      c.lineTo(s * 0.06, s * 1.32);
+      c.lineTo(0, s * 1.8);
+      c.lineTo(-s * 1.4, s * 1.8);
+    } else {
+      c.moveTo(s * 1.4, -s * 0.5);
+      c.lineTo(0, -s * 0.5);
+      c.lineTo(-s * 0.14, s * 0.35);
+      c.lineTo(s * 0.12, s * 0.68);
+      c.lineTo(-s * 0.10, s * 1.02);
+      c.lineTo(s * 0.06, s * 1.32);
+      c.lineTo(0, s * 1.8);
+      c.lineTo(s * 1.4, s * 1.8);
+    }
+    c.closePath();
+    c.clip();
+
+    drawHeart(c, 0, 0, s, '#FF5B86', INK, 8, 1);
+
+    // Inner crack edge stroke
+    if (crackP > 0.05) {
+      c.strokeStyle = INK;
+      c.lineWidth = 7;
+      c.lineJoin = 'round';
+      c.beginPath();
+      c.moveTo(0, s * 0.28);
+      c.lineTo(-s * 0.14, s * 0.35);
+      if (crackP > 0.3) c.lineTo(s * 0.12, s * 0.68);
+      if (crackP > 0.6) c.lineTo(-s * 0.10, s * 1.02);
+      if (crackP > 0.85) c.lineTo(0, s * 1.56);
+      c.stroke();
+    }
+    c.restore();
+  };
+
+  drawHalf(-1);
+  drawHalf(1);
+
+  // Flying pink shards on split
+  if (splitP > 0.05) {
+    for (let i = 0; i < 6; i++) {
+      const ang = (hash(i * 13.7) - 0.5) * 2.4;
+      const dist = splitP * (70 + hash(i * 7.1) * 110);
+      const sx = Math.sin(ang) * dist;
+      const sy = s * 0.8 + Math.cos(ang) * dist * 0.5 + splitP * splitP * 90;
+      const a = clamp(1 - splitP * 1.1, 0, 1);
+      c.save();
+      c.translate(sx, sy);
+      c.rotate(splitP * 4 * (i % 2 === 0 ? 1 : -1));
+      c.globalAlpha = a;
+      c.fillStyle = i % 2 === 0 ? '#FF5B86' : '#FFB0C8';
+      c.strokeStyle = INK;
+      c.lineWidth = 3;
+      c.beginPath();
+      c.moveTo(0, -12); c.lineTo(10, 8); c.lineTo(-9, 10); c.closePath();
+      c.fill(); c.stroke();
+      c.restore();
+    }
+  }
+  c.restore();
+}
+
+// ===== REUSED CHARACTER FUNCTIONS FROM PART 1 (CONSISTENT DESIGN, NO REDRAW!) =====
+
+function drawScarf(c, colorMain, colorDark, colorLight, lw) {
+  c.save();
+  const sg = c.createLinearGradient(0, 0, 0, 62);
+  sg.addColorStop(0, colorLight);
+  sg.addColorStop(0.5, colorMain);
+  sg.addColorStop(1, colorDark);
+  c.fillStyle = sg;
+  c.strokeStyle = INK;
+  c.lineWidth = lw;
+  c.lineJoin = 'round';
+  c.beginPath();
+  c.moveTo(-50, 2);
+  c.quadraticCurveTo(0, 12, 50, 2);
+  c.quadraticCurveTo(32, 34, 0, 62);
+  c.quadraticCurveTo(-32, 34, -50, 2);
+  c.closePath();
+  c.fill();
+  c.stroke();
+
+  c.strokeStyle = 'rgba(38, 24, 56, 0.25)';
+  c.lineWidth = lw * 0.45;
+  c.beginPath();
+  c.moveTo(-18, 22); c.lineTo(-4, 42);
+  c.moveTo(18, 22);  c.lineTo(5, 42);
+  c.stroke();
+
+  c.fillStyle = colorDark;
+  c.strokeStyle = INK;
+  c.lineWidth = lw * 0.85;
+  c.beginPath();
+  c.ellipse(0, 15, 16, 10, 0, 0, Math.PI * 2);
+  c.fill(); c.stroke();
+
+  c.fillStyle = 'rgba(255, 255, 255, 0.28)';
+  c.beginPath();
+  c.ellipse(-4, 12, 5, 2.5, -0.3, 0, Math.PI * 2);
+  c.fill();
+  c.restore();
+}
+
+function drawWhiteOspekShirt(c, scarfMain, scarfDark, scarfLight, lw, showTag = true, rimLight = null) {
+  c.save();
+  const sg = c.createLinearGradient(-88, 0, 92, 110);
+  sg.addColorStop(0, '#FFFFFF');
+  sg.addColorStop(0.75, '#F4F2FA');
+  sg.addColorStop(1, '#E2DCF0');
+  c.fillStyle = sg;
+  c.strokeStyle = INK;
+  c.lineWidth = lw;
+  c.lineJoin = 'round';
+  c.beginPath();
+  c.moveTo(-92, 136);
+  c.quadraticCurveTo(-96, 22, -46, 8);
+  c.lineTo(46, 8);
+  c.quadraticCurveTo(96, 22, 92, 136);
+  c.closePath();
+  c.fill(); c.stroke();
+
+  c.fillStyle = 'rgba(116, 94, 158, 0.16)';
+  c.beginPath();
+  c.moveTo(-54, 16);
+  c.quadraticCurveTo(0, 82, 54, 16);
+  c.lineTo(42, 62);
+  c.quadraticCurveTo(0, 92, -42, 62);
+  c.closePath();
+  c.fill();
+
+  if (rimLight) {
+    c.strokeStyle = rimLight;
+    c.lineWidth = 6;
+    c.lineCap = 'round';
+    c.beginPath();
+    c.moveTo(50, 14);
+    c.quadraticCurveTo(86, 28, 86, 118);
+    c.stroke();
+  }
+
+  if (showTag) {
+    c.save();
+    c.fillStyle = 'rgba(38, 24, 56, 0.18)';
+    roundRectPath(c, 25, 62, 40, 30, 7);
+    c.fill();
+    const tg = c.createLinearGradient(22, 58, 62, 88);
+    tg.addColorStop(0, '#FFF08A');
+    tg.addColorStop(1, '#FFD24C');
+    c.fillStyle = tg;
+    c.strokeStyle = INK;
+    c.lineWidth = lw * 0.65;
+    roundRectPath(c, 22, 58, 40, 30, 7);
+    c.fill(); c.stroke();
+    c.strokeStyle = 'rgba(38, 24, 56, 0.45)';
+    c.lineWidth = 2.6;
+    c.lineCap = 'round';
+    c.beginPath();
+    c.moveTo(30, 70); c.lineTo(54, 70);
+    c.moveTo(30, 79); c.lineTo(46, 79);
+    c.stroke();
+    c.restore();
+  }
+
+  c.fillStyle = '#F7F6FC';
+  c.strokeStyle = INK;
+  c.lineWidth = lw * 0.8;
+  c.beginPath();
+  c.moveTo(-46, 6); c.lineTo(-15, 36); c.lineTo(0, 15); c.lineTo(15, 36); c.lineTo(46, 6);
+  c.closePath();
+  c.fill(); c.stroke();
+
+  drawScarf(c, scarfMain, scarfDark, scarfLight, lw * 0.82);
+  c.restore();
+}
+
+// --- NARA (Exact Part 1 model + expressive states for panic / sad / nervous!) ---
+function drawNara(c, x, y, scale, opts = {}) {
+  const {
+    lookX = 0,
+    lookY = 0,
+    sparkleEyes = 0,
+    palduyReflection = 0,
+    eyeMode = 'normal', // 'normal' | 'panic' | 'sad' | 'nervous'
+    browMode = 'normal', // 'normal' | 'panic' | 'sad' | 'nervous'
+    blush = 0.45,
+    mouth = 'smile', // 'smile' | 'dreamy' | 'oh' | 'smirk' | 'gasp' | 'panic' | 'sad' | 'nervous'
+    handPose = 'none',
+    blink = 0,
+    showBody = true,
+    shirtMode = 'ospek', // 'ospek' | 'pajama'
+    showBackHairLong = true,
+    headTilt = 0,
+    hairSway = 0,
+    nightGlow = 0,
+    warmRim = 0,
+    gloom = 0,
+    time = 0,
+  } = opts;
+
+  c.save();
+  c.translate(x, y);
+  c.scale(scale, scale);
+  const lw = 6.5;
+
+  // Back long purple hair
+  c.save();
+  c.rotate(headTilt * 0.35 + hairSway * 0.04);
+  const bhg = c.createLinearGradient(0, -100, 0, 200);
+  bhg.addColorStop(0, '#5A3874');
+  bhg.addColorStop(0.55, '#462A5D');
+  bhg.addColorStop(1, '#311C44');
+  c.fillStyle = bhg;
+  c.strokeStyle = INK;
+  c.lineWidth = lw;
+  c.lineJoin = 'round';
+  const botY = showBackHairLong ? 186 : 122;
+  c.beginPath();
+  c.moveTo(-114, -46);
+  c.bezierCurveTo(-132, 35, -138 + hairSway * 8, botY - 50, -112 + hairSway * 12, botY);
+  c.quadraticCurveTo(-55, botY + 18, 0, botY + 10);
+  c.quadraticCurveTo(55, botY + 18, 112 + hairSway * 12, botY);
+  c.bezierCurveTo(138 + hairSway * 8, botY - 50, 132, 35, 114, -46);
+  c.closePath();
+  c.fill(); c.stroke();
+
+  c.strokeStyle = 'rgba(26, 13, 40, 0.35)';
+  c.lineWidth = 4;
+  c.beginPath();
+  c.moveTo(-88, 60); c.quadraticCurveTo(-96, 120, -82, botY - 12);
+  c.moveTo(88, 60);  c.quadraticCurveTo(96, 120, 82, botY - 12);
+  c.stroke();
+  c.restore();
+
+  // Body
+  if (showBody) {
+    c.save();
+    c.translate(0, 74);
+    if (shirtMode === 'pajama') {
+      const pg = c.createLinearGradient(-88, 0, 92, 130);
+      pg.addColorStop(0, '#8C7ED4');
+      pg.addColorStop(1, '#6053A3');
+      c.fillStyle = pg;
+      c.strokeStyle = INK;
+      c.lineWidth = lw;
+      c.beginPath();
+      c.moveTo(-92, 136);
+      c.quadraticCurveTo(-96, 22, -46, 8);
+      c.lineTo(46, 8);
+      c.quadraticCurveTo(96, 22, 92, 136);
+      c.closePath();
+      c.fill(); c.stroke();
+      // Cute pajama collar
+      c.fillStyle = '#B5A8F0';
+      c.beginPath();
+      c.moveTo(-42, 8); c.lineTo(-14, 34); c.lineTo(0, 18); c.lineTo(14, 34); c.lineTo(42, 8);
+      c.closePath();
+      c.fill(); c.stroke();
+    } else {
+      const rim = warmRim > 0 ? `rgba(255, 240, 185, ${0.75 * warmRim})` : null;
+      drawWhiteOspekShirt(c, '#E83B4B', '#AE1A2A', '#FF6675', lw, true, rim);
+    }
+    c.restore();
+  }
+
+  // Neck
+  c.fillStyle = '#F5C7AC';
+  c.strokeStyle = INK;
+  c.lineWidth = lw * 0.75;
+  roundRectPath(c, -18, 64, 36, 26, 12);
+  c.fill(); c.stroke();
+
+  // Head
+  c.save();
+  c.rotate(headTilt);
+
+  // Ears
+  c.fillStyle = '#FFE0C9';
+  c.strokeStyle = INK;
+  c.lineWidth = lw;
+  c.beginPath();
+  c.arc(-95, 8, 17, 0, Math.PI * 2);
+  c.arc(95, 8, 17, 0, Math.PI * 2);
+  c.fill(); c.stroke();
+  c.fillStyle = '#F4BEA0';
+  c.beginPath();
+  c.arc(-93, 9, 8, 0, Math.PI * 2);
+  c.arc(93, 9, 8, 0, Math.PI * 2);
+  c.fill();
+
+  // Face base
+  const fg = c.createRadialGradient(-18, -22, 16, 0, 0, 110);
+  fg.addColorStop(0, '#FFF0E2');
+  fg.addColorStop(0.72, '#FFE2CC');
+  fg.addColorStop(1, '#F6CBB0');
+  c.fillStyle = fg;
+  c.strokeStyle = INK;
+  c.lineWidth = lw;
+  c.beginPath();
+  c.ellipse(0, -8, 97, 89, 0, 0, Math.PI * 2);
+  c.fill(); c.stroke();
+
+  c.save();
+  c.beginPath();
+  c.ellipse(0, -8, 94, 86, 0, 0, Math.PI * 2);
+  c.clip();
+  c.fillStyle = 'rgba(145, 92, 112, 0.14)';
+  c.beginPath();
+  c.moveTo(-105, -24); c.quadraticCurveTo(-50, -14, -22, -32);
+  c.quadraticCurveTo(18, -10, 56, -20); c.quadraticCurveTo(88, -26, 108, -4);
+  c.lineTo(108, -110); c.lineTo(-108, -110); c.closePath();
+  c.fill();
+
+  // Anime gloom shadow across upper face (Scene 2 panic / Scene 5 sad!)
+  if (gloom > 0.01) {
+    const gg = c.createLinearGradient(0, -90, 0, 15);
+    gg.addColorStop(0, `rgba(60, 74, 128, ${0.46 * gloom})`);
+    gg.addColorStop(1, 'rgba(60, 74, 128, 0)');
+    c.fillStyle = gg;
+    c.fillRect(-100, -100, 200, 120);
+    // Vertical manga gloom lines on forehead
+    c.strokeStyle = `rgba(45, 58, 105, ${0.42 * gloom})`;
+    c.lineWidth = 3;
+    for (let lx = -58; lx <= 58; lx += 14) {
+      c.beginPath();
+      c.moveTo(lx, -56);
+      c.lineTo(lx, -16 + hash(lx) * 14);
+      c.stroke();
+    }
+  }
+
+  if (warmRim > 0) {
+    const wr = c.createRadialGradient(84, -10, 6, 76, -10, 68);
+    wr.addColorStop(0, `rgba(255, 246, 200, ${0.52 * warmRim})`);
+    wr.addColorStop(1, 'rgba(255, 246, 200, 0)');
+    c.fillStyle = wr;
+    c.fillRect(-100, -100, 200, 200);
+  }
+
+  if (nightGlow > 0) {
+    const ng = c.createRadialGradient(0, 64, 12, 0, 26, 125);
+    ng.addColorStop(0, `rgba(155, 224, 255, ${0.52 * nightGlow})`);
+    ng.addColorStop(0.65, `rgba(115, 185, 255, ${0.22 * nightGlow})`);
+    ng.addColorStop(1, 'rgba(115, 185, 255, 0)');
+    c.fillStyle = ng;
+    c.fillRect(-110, -110, 220, 220);
+
+    const lg = c.createRadialGradient(-88, -10, 8, -80, -10, 75);
+    lg.addColorStop(0, `rgba(255, 205, 120, ${0.30 * nightGlow})`);
+    lg.addColorStop(1, 'rgba(255, 205, 120, 0)');
+    c.fillStyle = lg;
+    c.fillRect(-110, -110, 220, 220);
+  }
+  c.restore();
+
+  // Blush
+  if (blush > 0) {
+    c.save();
+    for (const sx of [-54, 54]) {
+      const bg = c.createRadialGradient(sx, 27, 2, sx, 27, 24);
+      bg.addColorStop(0, `rgba(255, 114, 156, ${0.65 * blush})`);
+      bg.addColorStop(1, 'rgba(255, 114, 156, 0)');
+      c.fillStyle = bg;
+      c.beginPath();
+      c.ellipse(sx, 27, 24, 14, 0, 0, Math.PI * 2);
+      c.fill();
+    }
+    c.globalAlpha = blush * 0.72;
+    c.strokeStyle = '#E8537B';
+    c.lineWidth = 2.4;
+    c.lineCap = 'round';
+    for (const sx of [-54, 54]) {
+      for (const dx of [-7, 0, 7]) {
+        c.beginPath();
+        c.moveTo(sx + dx - 2.5, 23); c.lineTo(sx + dx + 2.5, 31);
+        c.stroke();
+      }
+    }
+    c.restore();
+  }
+
+  // Tiny nose dot
+  c.fillStyle = 'rgba(175, 112, 92, 0.42)';
+  c.beginPath();
+  c.arc(lookX * 3, 21, 2.3, 0, Math.PI * 2);
+  c.fill();
+
+  // EYES
+  for (const side of [-1, 1]) {
+    const ex = side * 40;
+    const ey = 3;
+    if (blink > 0.65) {
+      c.strokeStyle = INK;
+      c.lineWidth = 5.5;
+      c.lineCap = 'round';
+      c.beginPath();
+      c.moveTo(ex - 16, ey + 2);
+      c.quadraticCurveTo(ex, ey + 11, ex + 16, ey + 2);
+      c.stroke();
+    } else if (eyeMode === 'panic') {
+      // Wide shocked white anime eyes with tiny trembling shrunk pupils!
+      const jitterX = Math.sin(time * 58 + side) * 2.2;
+      const jitterY = Math.cos(time * 47 - side) * 2.2;
+      c.fillStyle = '#FFFFFF';
+      c.strokeStyle = INK;
+      c.lineWidth = 5;
+      c.beginPath();
+      c.ellipse(ex, ey, 21, 23, 0, 0, Math.PI * 2);
+      c.fill(); c.stroke();
+      // Tiny panicked pupil
+      c.fillStyle = '#1D1230';
+      c.beginPath();
+      c.arc(ex + lookX * 5 + jitterX, ey + lookY * 4 + jitterY, 5.5, 0, Math.PI * 2);
+      c.fill();
+      // Shock ring around pupil
+      c.strokeStyle = 'rgba(38, 24, 56, 0.35)';
+      c.lineWidth = 2;
+      c.beginPath();
+      c.arc(ex + lookX * 5 + jitterX, ey + lookY * 4 + jitterY, 10, 0, Math.PI * 2);
+      c.stroke();
+    } else if (eyeMode === 'sad') {
+      // Half-lidded gloomy eyes looking slightly down/side
+      const ox = ex + lookX * 9;
+      const oy = ey + 4 + lookY * 4;
+      c.fillStyle = '#2B1F42';
+      c.beginPath();
+      c.ellipse(ox, oy, 11.5, 11.5, 0, 0, Math.PI * 2);
+      c.fill();
+      c.fillStyle = '#6A5691';
+      c.beginPath();
+      c.ellipse(ox, oy + 4, 6.5, 3.8, 0, 0, Math.PI * 2);
+      c.fill();
+      c.fillStyle = 'rgba(255,255,255,0.75)';
+      c.beginPath(); c.arc(ox - 3.5, oy - 2, 2.8, 0, Math.PI * 2); c.fill();
+      // Drooping upper eyelid
+      c.fillStyle = '#FFE2CC';
+      c.beginPath();
+      c.ellipse(ex, ey - 10, 20, 11, side * -0.14, 0, Math.PI * 2);
+      c.fill();
+      c.strokeStyle = INK;
+      c.lineWidth = 4.6;
+      c.lineCap = 'round';
+      c.beginPath();
+      c.moveTo(ex - 15, ey - 5 + side * -2);
+      c.quadraticCurveTo(ex, ey - 2, ex + 15, ey - 5 + side * 2);
+      c.stroke();
+    } else if (eyeMode === 'nervous') {
+      // Wide glossy tense eyes (Scene 8 cutaway!)
+      const ox = ex + lookX * 6;
+      const oy = ey + lookY * 4;
+      c.fillStyle = '#FFFFFF';
+      c.strokeStyle = INK;
+      c.lineWidth = 4.5;
+      c.beginPath(); c.ellipse(ox, oy, 18, 20, 0, 0, Math.PI * 2); c.fill(); c.stroke();
+      c.fillStyle = '#2B1545';
+      c.beginPath(); c.ellipse(ox, oy + 1, 12.5, 14.5, 0, 0, Math.PI * 2); c.fill();
+      c.fillStyle = '#8F52B8';
+      c.beginPath(); c.ellipse(ox, oy + 6, 8, 5, 0, 0, Math.PI * 2); c.fill();
+      const j = Math.sin(time * 24 + side) * 1.2;
+      c.fillStyle = '#FFFFFF';
+      c.beginPath();
+      c.arc(ox - 4 + j, oy - 5, 4.4, 0, Math.PI * 2);
+      c.arc(ox + 4, oy + 5, 2.2, 0, Math.PI * 2);
+      c.fill();
+    } else if (sparkleEyes > 0.12) {
+      // Gorgeous luminous anime starry eyes (Part 1 & Scene 10!)
+      const rx = lerp(15, 25, sparkleEyes);
+      const ry = lerp(17, 27.5, sparkleEyes);
+      const ox = ex + lookX * 5;
+      const oy = ey + lookY * 4;
+      c.fillStyle = '#FFFFFF';
+      c.beginPath(); c.ellipse(ox, oy, rx + 2.5, ry + 1.5, 0, 0, Math.PI * 2); c.fill();
+
+      const ig = c.createLinearGradient(ox, oy - ry, ox, oy + ry);
+      ig.addColorStop(0, '#221036');
+      ig.addColorStop(0.45, '#592784');
+      ig.addColorStop(0.82, '#C86CE8');
+      ig.addColorStop(1, '#FFB7E8');
+      c.fillStyle = ig;
+      c.beginPath(); c.ellipse(ox, oy, rx, ry, 0, 0, Math.PI * 2); c.fill();
+
+      c.fillStyle = '#1E0C30';
+      c.beginPath(); c.ellipse(ox, oy - 2, rx * 0.48, ry * 0.50, 0, 0, Math.PI * 2); c.fill();
+
+      c.fillStyle = 'rgba(255, 232, 250, 0.72)';
+      c.beginPath(); c.ellipse(ox, oy + ry * 0.56, rx * 0.56, ry * 0.22, 0, 0, Math.PI * 2); c.fill();
+
+      if (palduyReflection > 0.05) {
+        c.save();
+        c.globalAlpha = palduyReflection * 0.52;
+        c.fillStyle = '#FFE4A3';
+        c.beginPath(); c.arc(ox + 2, oy + 5, rx * 0.28, 0, Math.PI * 2); c.fill();
+        c.strokeStyle = '#FFFDF5'; c.lineWidth = 1.6;
+        c.strokeRect(ox - 5, oy + 3, 5, 3.5);
+        c.strokeRect(ox + 2, oy + 3, 5, 3.5);
+        c.restore();
+      }
+
+      const twinkle = 0.85 + 0.15 * Math.sin(time * 7 + side);
+      c.fillStyle = '#FFFFFF';
+      c.beginPath(); c.ellipse(ox - rx * 0.36, oy - ry * 0.36, rx * 0.30, ry * 0.25, -0.35, 0, Math.PI * 2); c.fill();
+      c.beginPath(); c.arc(ox + rx * 0.38, oy + ry * 0.24, rx * 0.14, 0, Math.PI * 2); c.fill();
+      drawSparkle(c, ox + rx * 0.12, oy - ry * 0.06, rx * 0.44 * twinkle, '#FFF8CC', sparkleEyes, time * 0.9);
+
+      c.strokeStyle = INK; c.lineWidth = 6; c.lineCap = 'round';
+      c.beginPath(); c.arc(ox, oy + 2, rx + 2, Math.PI * 1.12, Math.PI * 1.88); c.stroke();
+      c.lineWidth = 4.5;
+      c.beginPath(); c.moveTo(ox + side * (rx + 1), oy - ry * 0.28); c.lineTo(ox + side * (rx + 8), oy - ry * 0.46); c.stroke();
+    } else {
+      const ox = ex + lookX * 9;
+      const oy = ey + lookY * 5;
+      c.fillStyle = '#241436';
+      c.beginPath(); c.ellipse(ox, oy, 12, 14.5, 0, 0, Math.PI * 2); c.fill();
+      c.fillStyle = '#8F52B8';
+      c.beginPath(); c.ellipse(ox, oy + 5.5, 7, 4.5, 0, 0, Math.PI * 2); c.fill();
+      c.fillStyle = '#FFFFFF';
+      c.beginPath(); c.arc(ox - 3.8, oy - 4.8, 4.2, 0, Math.PI * 2); c.arc(ox + 3.5, oy + 4, 2.0, 0, Math.PI * 2); c.fill();
+      c.strokeStyle = INK; c.lineWidth = 3.6; c.lineCap = 'round';
+      c.beginPath(); c.moveTo(ox + side * 11, oy - 6); c.lineTo(ox + side * 16, oy - 9); c.stroke();
+    }
+  }
+
+  // Eyebrows
+  c.strokeStyle = '#3B2252';
+  c.lineWidth = 4.2;
+  c.lineCap = 'round';
+  const browLift = sparkleEyes * 5;
+  c.beginPath();
+  if (browMode === 'panic' || browMode === 'sad' || browMode === 'nervous') {
+    // Worried/angled inner-up brows
+    const lift = browMode === 'panic' ? 12 : 7;
+    c.moveTo(-56, -20); c.quadraticCurveTo(-40, -24, -24, -22 - lift);
+    c.moveTo(24, -22 - lift); c.quadraticCurveTo(40, -24, 56, -20);
+  } else {
+    c.moveTo(-54, -22 - browLift); c.quadraticCurveTo(-40, -29 - browLift, -26, -24 - browLift);
+    c.moveTo(26, -24 - browLift);  c.quadraticCurveTo(40, -29 - browLift, 54, -22 - browLift);
+  }
+  c.stroke();
+
+  // Mouth
+  c.strokeStyle = INK;
+  c.lineWidth = 4.8;
+  c.lineCap = 'round';
+  if (mouth === 'panic') {
+    // Open trembling panic scream/gasp mouth
+    const wOb = Math.sin(time * 42) * 2;
+    c.fillStyle = '#D9556E';
+    c.beginPath();
+    c.moveTo(-22, 42 + wOb);
+    c.quadraticCurveTo(0, 28, 22, 42 - wOb);
+    c.quadraticCurveTo(18, 62, 0, 60);
+    c.quadraticCurveTo(-18, 62, -22, 42 + wOb);
+    c.closePath();
+    c.fill(); c.stroke();
+    // Tiny white upper teeth line
+    c.fillStyle = '#FFFFFF';
+    c.fillRect(-13, 38, 26, 6);
+  } else if (mouth === 'sad') {
+    c.beginPath();
+    c.moveTo(-14, 46);
+    c.quadraticCurveTo(0, 36, 14, 46);
+    c.stroke();
+  } else if (mouth === 'nervous') {
+    // Wavy nervous lip bite / squiggle
+    c.beginPath();
+    c.moveTo(-16, 44);
+    c.quadraticCurveTo(-8, 39, 0, 44);
+    c.quadraticCurveTo(8, 49, 16, 43);
+    c.stroke();
+  } else if (mouth === 'oh' || mouth === 'gasp') {
+    const rY = mouth === 'gasp' ? 14 : 11;
+    c.fillStyle = '#E86980';
+    c.beginPath(); c.ellipse(0, 44, 10, rY, 0, 0, Math.PI * 2); c.fill(); c.stroke();
+    c.fillStyle = '#FF9FB0';
+    c.beginPath(); c.ellipse(0, 49, 6, 4, 0, 0, Math.PI * 2); c.fill();
+  } else if (mouth === 'dreamy') {
+    c.beginPath();
+    c.moveTo(-15, 38); c.quadraticCurveTo(-6, 48, 0, 42); c.quadraticCurveTo(6, 48, 15, 38);
+    c.stroke();
+  } else if (mouth === 'smirk') {
+    c.beginPath(); c.moveTo(-13, 40); c.quadraticCurveTo(4, 49, 18, 35); c.stroke();
+  } else {
+    c.beginPath(); c.moveTo(-13, 38); c.quadraticCurveTo(0, 50, 13, 38); c.stroke();
+  }
+
+  // Front hair / bangs (exact Part 1!)
+  const fhg = c.createLinearGradient(0, -125, 0, 20);
+  fhg.addColorStop(0, '#6B4589');
+  fhg.addColorStop(0.5, '#54346D');
+  fhg.addColorStop(1, '#3D2352');
+  c.fillStyle = fhg;
+  c.strokeStyle = INK;
+  c.lineWidth = lw;
+  c.lineJoin = 'round';
+  c.beginPath();
+  c.moveTo(-104, 12);
+  c.bezierCurveTo(-116, -78, -68, -124, 0, -124);
+  c.bezierCurveTo(68, -124, 116, -78, 104, 12);
+  c.quadraticCurveTo(90, -28, 66, -34);
+  c.lineTo(54, -18);
+  c.quadraticCurveTo(34, -40, 12, -24);
+  c.quadraticCurveTo(-8, -44, -26, -22);
+  c.quadraticCurveTo(-48, -42, -68, -28);
+  c.quadraticCurveTo(-88, -24, -104, 12);
+  c.closePath();
+  c.fill(); c.stroke();
+
+  c.strokeStyle = 'rgba(212, 174, 245, 0.46)';
+  c.lineWidth = 8.5;
+  c.lineCap = 'round';
+  c.beginPath(); c.arc(0, -18, 82, -Math.PI * 0.77, -Math.PI * 0.56); c.stroke();
+  c.beginPath(); c.arc(0, -18, 82, -Math.PI * 0.48, -Math.PI * 0.32); c.stroke();
+
+  // Signature pink hair clip
+  c.save();
+  c.translate(58, -62);
+  c.rotate(0.42);
+  const cg = c.createLinearGradient(-22, -10, 22, 10);
+  cg.addColorStop(0, '#FF96C7');
+  cg.addColorStop(1, '#FF5C9E');
+  c.fillStyle = cg;
+  c.strokeStyle = INK;
+  c.lineWidth = 4.8;
+  roundRectPath(c, -22, -10, 44, 20, 10);
+  c.fill(); c.stroke();
+  c.fillStyle = '#FFE2F0';
+  c.beginPath(); c.ellipse(-8, -2.5, 6, 3, 0, 0, Math.PI * 2); c.fill();
+  c.restore();
+
+  c.restore(); // end head
+  c.restore();
+}
+
+// --- PALDUY (Exact Part 1 model!) ---
+function drawPalduy(c, x, y, scale, opts = {}) {
+  const {
+    lookX = 0,
+    lookY = 0,
+    blush = 0.25,
+    mouth = 'smile', // 'smile' | 'big_smile' | 'neutral'
+    showBody = true,
+    headTilt = 0,
+    hairSway = 0,
+    shirtMode = 'ospek',
+    warmRim = 0,
+    lensGlint = 0,
+  } = opts;
+
+  c.save();
+  c.translate(x, y);
+  c.scale(scale, scale);
+  const lw = 6.5;
+
+  if (showBody) {
+    c.save();
+    c.translate(0, 74);
+    const rim = warmRim > 0 ? `rgba(255, 240, 185, ${0.75 * warmRim})` : null;
+    if (shirtMode === 'ospek') {
+      drawWhiteOspekShirt(c, '#FF7A22', '#C64C06', '#FFA04D', lw, true, rim);
+    } else {
+      const hg = c.createLinearGradient(-84, 10, 84, 125);
+      hg.addColorStop(0, '#5A87D1');
+      hg.addColorStop(1, '#365896');
+      c.fillStyle = hg;
+      c.strokeStyle = INK;
+      c.lineWidth = lw;
+      c.beginPath();
+      c.moveTo(-88, 134);
+      c.quadraticCurveTo(-92, 22, -44, 10);
+      c.lineTo(44, 10);
+      c.quadraticCurveTo(92, 22, 88, 134);
+      c.closePath();
+      c.fill(); c.stroke();
+      c.fillStyle = '#FFFFFF';
+      c.beginPath(); c.ellipse(0, 14, 30, 14, 0, 0, Math.PI); c.fill(); c.stroke();
+    }
+    c.restore();
+  }
+
+  c.fillStyle = '#F5C7AC';
+  c.strokeStyle = INK;
+  c.lineWidth = lw * 0.75;
+  roundRectPath(c, -18, 64, 36, 26, 12);
+  c.fill(); c.stroke();
+
+  c.save();
+  c.rotate(headTilt);
+
+  c.fillStyle = '#FFE0C9';
+  c.strokeStyle = INK;
+  c.lineWidth = lw;
+  c.beginPath();
+  c.arc(-93, 8, 16.5, 0, Math.PI * 2);
+  c.arc(93, 8, 16.5, 0, Math.PI * 2);
+  c.fill(); c.stroke();
+
+  const fg = c.createRadialGradient(-16, -20, 14, 0, 0, 108);
+  fg.addColorStop(0, '#FFF0E2');
+  fg.addColorStop(0.74, '#FFE2CC');
+  fg.addColorStop(1, '#F5C8AC');
+  c.fillStyle = fg;
+  c.strokeStyle = INK;
+  c.lineWidth = lw;
+  c.beginPath();
+  c.ellipse(0, -8, 93, 87, 0, 0, Math.PI * 2);
+  c.fill(); c.stroke();
+
+  if (blush > 0) {
+    c.save();
+    for (const sx of [-54, 54]) {
+      const bg = c.createRadialGradient(sx, 29, 2, sx, 29, 20);
+      bg.addColorStop(0, `rgba(255, 134, 158, ${0.62 * blush})`);
+      bg.addColorStop(1, 'rgba(255, 134, 158, 0)');
+      c.fillStyle = bg;
+      c.beginPath(); c.ellipse(sx, 29, 20, 11, 0, 0, Math.PI * 2); c.fill();
+    }
+    c.restore();
+  }
+
+  for (const ex of [-38, 38]) {
+    const ox = ex + lookX * 7;
+    const oy = 4 + lookY * 4;
+    c.fillStyle = '#1D1833';
+    c.beginPath(); c.ellipse(ox, oy, 10, 12, 0, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#4B65A8';
+    c.beginPath(); c.ellipse(ox, oy + 4.5, 6, 3.6, 0, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#FFFFFF';
+    c.beginPath(); c.arc(ox - 3.2, oy - 4, 3.4, 0, Math.PI * 2); c.fill();
+  }
+
+  c.strokeStyle = '#1B2542';
+  c.lineWidth = 4.6;
+  c.lineCap = 'round';
+  c.beginPath();
+  c.moveTo(-54, -22); c.quadraticCurveTo(-39, -27, -24, -24);
+  c.moveTo(24, -24);  c.quadraticCurveTo(39, -27, 54, -22);
+  c.stroke();
+
+  // Signature Glasses
+  c.save();
+  for (const gx of [-70, 12]) {
+    c.save();
+    roundRectPath(c, gx, -16, 58, 42, 13);
+    c.fillStyle = 'rgba(210, 238, 255, 0.30)';
+    c.fill();
+    c.clip();
+    const shift = lerp(-30, 50, lensGlint);
+    c.fillStyle = 'rgba(255, 255, 255, 0.52)';
+    c.beginPath();
+    c.moveTo(gx + 10 + shift, -20); c.lineTo(gx + 24 + shift, -20);
+    c.lineTo(gx + 4 + shift, 30);   c.lineTo(gx - 10 + shift, 30);
+    c.closePath();
+    c.fill();
+    c.restore();
+    c.strokeStyle = '#1D2238';
+    c.lineWidth = 5.8;
+    roundRectPath(c, gx, -16, 58, 42, 13);
+    c.stroke();
+  }
+  c.strokeStyle = '#1D2238';
+  c.lineWidth = 5.8;
+  c.beginPath();
+  c.moveTo(-12, 2); c.quadraticCurveTo(0, -4, 12, 2);
+  c.moveTo(-70, 0); c.lineTo(-91, -4);
+  c.moveTo(70, 0);  c.lineTo(91, -4);
+  c.stroke();
+  c.restore();
+
+  // Mouth
+  c.strokeStyle = INK;
+  c.lineWidth = 4.8;
+  c.lineCap = 'round';
+  c.beginPath();
+  if (mouth === 'big_smile') {
+    c.moveTo(-17, 40); c.quadraticCurveTo(0, 58, 17, 40);
+  } else if (mouth === 'neutral') {
+    c.moveTo(-11, 43); c.lineTo(11, 43);
+  } else {
+    c.moveTo(-13, 41); c.quadraticCurveTo(0, 52, 13, 41);
+  }
+  c.stroke();
+
+  // Navy hair
+  const nhg = c.createLinearGradient(0, -135, 0, 0);
+  nhg.addColorStop(0, '#2C4278');
+  nhg.addColorStop(0.55, '#1F2F57');
+  nhg.addColorStop(1, '#141E3A');
+  c.fillStyle = nhg;
+  c.strokeStyle = INK;
+  c.lineWidth = lw;
+  c.lineJoin = 'round';
+  c.beginPath();
+  c.moveTo(-98, 0);
+  c.bezierCurveTo(-108, -76, -64, -120, -6, -118);
+  c.quadraticCurveTo(7 + hairSway * 8, -142, 17, -116);
+  c.bezierCurveTo(72, -116, 108, -72, 98, 0);
+  c.lineTo(84, -34); c.lineTo(56, -42); c.lineTo(29, -26);
+  c.lineTo(4, -46);  c.lineTo(-27, -28); c.lineTo(-63, -44); c.lineTo(-86, -28);
+  c.closePath();
+  c.fill(); c.stroke();
+
+  c.strokeStyle = 'rgba(130, 172, 255, 0.36)';
+  c.lineWidth = 7.5;
+  c.lineCap = 'round';
+  c.beginPath(); c.arc(0, -24, 74, -Math.PI * 0.76, -Math.PI * 0.36); c.stroke();
+
+  c.restore();
+  c.restore();
+}
+
+// --- CHIBI AVATAR (Resbob & classmates, exact Part 1!) ---
+function drawChibiAvatar(c, x, y, scale, style = {}) {
+  const {
+    hairColor = '#6B4226',
+    shirtColor = '#56B38B',
+    glasses = false,
+    scarfColor = null,
+    hairStyle = 'short',
+    smile = 'smile',
+  } = style;
+
+  c.save();
+  c.translate(x, y);
+  c.scale(scale, scale);
+  const lw = 6.5;
+
+  if (hairStyle === 'long') {
+    c.fillStyle = hairColor; c.strokeStyle = INK; c.lineWidth = lw;
+    c.beginPath(); c.ellipse(0, 26, 94, 108, 0, 0, Math.PI * 2); c.fill(); c.stroke();
+  }
+
+  c.fillStyle = shirtColor; c.strokeStyle = INK; c.lineWidth = lw;
+  c.beginPath();
+  c.moveTo(-78, 124); c.quadraticCurveTo(-78, 52, 0, 48); c.quadraticCurveTo(78, 52, 78, 124);
+  c.closePath();
+  c.fill(); c.stroke();
+
+  if (scarfColor) {
+    c.save(); c.translate(0, 56); drawScarf(c, scarfColor, INK, scarfColor, lw * 0.72); c.restore();
+  }
+
+  c.fillStyle = '#FFE4D0';
+  c.beginPath(); c.ellipse(0, -10, 81, 75, 0, 0, Math.PI * 2); c.fill(); c.stroke();
+
+  c.fillStyle = 'rgba(255, 132, 160, 0.36)';
+  c.beginPath(); c.ellipse(-44, 16, 12, 7, 0, 0, Math.PI * 2); c.ellipse(44, 16, 12, 7, 0, 0, Math.PI * 2); c.fill();
+
+  c.fillStyle = INK;
+  c.beginPath(); c.arc(-29, 0, 8.2, 0, Math.PI * 2); c.arc(29, 0, 8.2, 0, Math.PI * 2); c.fill();
+  c.fillStyle = '#FFFFFF';
+  c.beginPath(); c.arc(-32, -3, 2.8, 0, Math.PI * 2); c.arc(26, -3, 2.8, 0, Math.PI * 2); c.fill();
+
+  if (glasses) {
+    c.fillStyle = 'rgba(210, 236, 255, 0.30)'; c.strokeStyle = INK; c.lineWidth = 5;
+    roundRectPath(c, -55, -15, 47, 33, 10); c.fill(); c.stroke();
+    roundRectPath(c, 8, -15, 47, 33, 10);   c.fill(); c.stroke();
+    c.beginPath(); c.moveTo(-8, 0); c.lineTo(8, 0); c.stroke();
+  }
+
+  c.strokeStyle = INK; c.lineWidth = 4.6; c.lineCap = 'round';
+  c.beginPath();
+  if (smile === 'grin') {
+    c.moveTo(-15, 27); c.quadraticCurveTo(0, 42, 15, 27);
+  } else {
+    c.moveTo(-12, 28); c.quadraticCurveTo(0, 38, 12, 28);
+  }
+  c.stroke();
+
+  c.fillStyle = hairColor; c.strokeStyle = INK; c.lineWidth = lw;
+  c.beginPath();
+  c.moveTo(-85, -8);
+  c.bezierCurveTo(-91, -74, -48, -106, 0, -106);
+  c.bezierCurveTo(48, -106, 91, -74, 85, -8);
+  c.lineTo(65, -36); c.lineTo(26, -26); c.lineTo(-4, -42); c.lineTo(-40, -26); c.lineTo(-69, -34);
+  c.closePath();
+  c.fill(); c.stroke();
+  c.restore();
+}
+
+// ===== 3D ENVIRONMENTS (REUSED FROM PART 1) =====
+
+function drawClassroomBG(c, opts = {}) {
+  const { parallaxX = 0, parallaxY = 0, zoom = 1, showBackStudents = true, time = 0, overcast = false } = opts;
+  c.save();
+  c.translate(W / 2 + parallaxX, H / 2 + parallaxY);
+  c.scale(zoom, zoom);
+  c.translate(-W / 2, -H / 2);
+
+  const wg = c.createLinearGradient(0, 0, W, H * 0.72);
+  wg.addColorStop(0, '#EED8B8');
+  wg.addColorStop(0.55, '#F8E9D0');
+  wg.addColorStop(1, '#FFF1D6');
+  c.fillStyle = wg;
+  c.fillRect(-140, -140, W + 280, H + 280);
+
+  const wsg = c.createLinearGradient(0, 740, 0, 960);
+  wsg.addColorStop(0, '#CFA272');
+  wsg.addColorStop(1, '#B3814F');
+  c.fillStyle = wsg;
+  c.fillRect(150, 750, 780, 215);
+  c.fillStyle = '#9C6B3D';
+  c.fillRect(150, 744, 780, 12);
+
+  // Ceiling
+  c.fillStyle = '#F7EAD4';
+  c.beginPath();
+  c.moveTo(-120, -120); c.lineTo(W + 120, -120); c.lineTo(920, 138); c.lineTo(160, 138);
+  c.closePath(); c.fill();
+  c.strokeStyle = 'rgba(138, 98, 62, 0.22)'; c.lineWidth = 4; c.stroke();
+
+  for (const lx of [340, 740]) {
+    c.fillStyle = '#FFFDF5'; c.strokeStyle = '#C7AE8D'; c.lineWidth = 3;
+    c.beginPath();
+    c.moveTo(lx - 64, 52); c.lineTo(lx + 64, 52); c.lineTo(lx + 46, 94); c.lineTo(lx - 46, 94);
+    c.closePath(); c.fill(); c.stroke();
+  }
+
+  // Left angled wall + corkboard
+  c.fillStyle = '#D5B084';
+  c.beginPath();
+  c.moveTo(-120, -120); c.lineTo(160, 138); c.lineTo(160, 960); c.lineTo(-120, 1290);
+  c.closePath(); c.fill();
+  c.fillStyle = '#A8794B';
+  c.beginPath();
+  c.moveTo(-120, 940); c.lineTo(160, 750); c.lineTo(160, 960); c.lineTo(-120, 1290);
+  c.closePath(); c.fill();
+
+  c.fillStyle = '#B87846'; c.strokeStyle = '#6E4220'; c.lineWidth = 5;
+  c.beginPath();
+  c.moveTo(14, 340); c.lineTo(128, 392); c.lineTo(128, 690); c.lineTo(14, 738);
+  c.closePath(); c.fill(); c.stroke();
+
+  // Right angled wall + windows
+  c.fillStyle = '#DFBC92';
+  c.beginPath();
+  c.moveTo(W + 120, -120); c.lineTo(920, 138); c.lineTo(920, 960); c.lineTo(W + 120, 1290);
+  c.closePath(); c.fill();
+  c.fillStyle = '#B58454';
+  c.beginPath();
+  c.moveTo(920, 750); c.lineTo(W + 120, 940); c.lineTo(W + 120, 1290); c.lineTo(920, 960);
+  c.closePath(); c.fill();
+
+  for (let i = 0; i < 2; i++) {
+    const x1 = 942 + i * 76, x2 = x1 + 60;
+    const yT1 = 232 - i * 44, yT2 = yT1 - 36;
+    const yB1 = 795 + i * 70, yB2 = yB1 + 56;
+    c.fillStyle = overcast ? '#C6D4E0' : '#DDF4FF';
+    c.strokeStyle = '#875730'; c.lineWidth = 8;
+    c.beginPath();
+    c.moveTo(x1, yT1); c.lineTo(x2, yT2); c.lineTo(x2, yB2); c.lineTo(x1, yB1);
+    c.closePath(); c.fill(); c.stroke();
+  }
+
+  // Wall Clock
+  c.fillStyle = '#FFFDF7'; c.strokeStyle = '#7D4F2A'; c.lineWidth = 5;
+  c.beginPath(); c.arc(540, 170, 28, 0, Math.PI * 2); c.fill(); c.stroke();
+  c.strokeStyle = INK; c.lineWidth = 3;
+  c.beginPath(); c.moveTo(540, 170); c.lineTo(540, 154); c.moveTo(540, 170); c.lineTo(554, 176); c.stroke();
+
+  // Green Chalkboard
+  c.fillStyle = 'rgba(55, 32, 16, 0.22)';
+  roundRectPath(c, 206, 232, 684, 418, 16); c.fill();
+  c.fillStyle = '#8F5A32'; c.strokeStyle = INK; c.lineWidth = 6;
+  roundRectPath(c, 198, 214, 684, 412, 14); c.fill(); c.stroke();
+  const bg = c.createLinearGradient(220, 235, 860, 605);
+  bg.addColorStop(0, '#346B52'); bg.addColorStop(1, '#1E4232');
+  c.fillStyle = bg; c.fillRect(220, 236, 640, 368);
+
+  c.fillStyle = 'rgba(255, 255, 250, 0.88)';
+  c.textAlign = 'center';
+  c.font = `800 48px ${FONT_UI}`;
+  c.fillText('PENGANTAR', 540, 340);
+  c.fillText('KULIAH', 540, 404);
+  c.font = `600 28px ${FONT_UI}`;
+  c.fillStyle = 'rgba(232, 252, 240, 0.78)';
+  c.fillText('Diskusi Kelompok · Bab 1', 540, 486);
+
+  // 3D Floor
+  const fg = c.createLinearGradient(0, 955, 0, H);
+  fg.addColorStop(0, '#C49566'); fg.addColorStop(1, '#6E4625');
+  c.fillStyle = fg; c.fillRect(-140, 955, W + 280, H - 820);
+
+  c.strokeStyle = 'rgba(72, 42, 18, 0.22)'; c.lineWidth = 3;
+  for (let i = -4; i <= 4; i++) {
+    c.beginPath(); c.moveTo(540 + i * 95, 955); c.lineTo(540 + i * 260, H + 80); c.stroke();
+  }
+
+  if (showBackStudents) {
+    drawChibiAvatar(c, 225, 954, 0.74, { hairColor: '#4A2C22', shirtColor: '#FFFFFF', scarfColor: '#3D8AF7', hairStyle: 'long' });
+    drawChibiAvatar(c, 845, 954, 0.74, { hairColor: '#6B4226', shirtColor: '#FFFFFF', scarfColor: '#45B87B' });
+    drawPerspectiveDesk(c, 1020, 114, 1.0, null, { showProps: false, darkCavity: false });
+  }
+  c.restore();
+}
+
+function drawPerspectiveDesk(c, topY, depthH, alpha = 1, label = null, opts = {}) {
+  const { showProps = true, darkCavity = true } = opts;
+  c.save();
+  c.globalAlpha = alpha;
+  const dg = c.createLinearGradient(0, topY, 0, topY + depthH);
+  dg.addColorStop(0, '#D49A60'); dg.addColorStop(1, '#A66B37');
+  c.fillStyle = dg; c.strokeStyle = INK; c.lineWidth = 6;
+  c.beginPath();
+  c.moveTo(-48, topY + depthH); c.lineTo(28, topY); c.lineTo(W - 28, topY); c.lineTo(W + 48, topY + depthH);
+  c.closePath(); c.fill(); c.stroke();
+
+  if (showProps) {
+    c.fillStyle = '#FFFDF5'; c.strokeStyle = INK; c.lineWidth = 4;
+    c.beginPath();
+    c.moveTo(115, topY + 22); c.lineTo(286, topY + 22); c.lineTo(300, topY + 92); c.lineTo(96, topY + 92);
+    c.closePath(); c.fill(); c.stroke();
+  }
+
+  c.fillStyle = '#855128';
+  c.fillRect(-48, topY + depthH, W + 96, 48);
+  c.strokeRect(-48, topY + depthH, W + 96, 48);
+
+  if (darkCavity) {
+    const sg = c.createLinearGradient(0, topY + depthH + 48, 0, topY + depthH + 420);
+    sg.addColorStop(0, '#4E2E17'); sg.addColorStop(1, '#241308');
+    c.fillStyle = sg; c.fillRect(-48, topY + depthH + 48, W + 96, 560);
+  }
+
+  if (label) {
+    c.save();
+    c.fillStyle = 'rgba(20, 10, 4, 0.34)';
+    roundRectPath(c, W / 2 - 156, topY + depthH - 12, 322, 78, 16); c.fill();
+    c.fillStyle = '#FAF6EE'; c.strokeStyle = INK; c.lineWidth = 6;
+    roundRectPath(c, W / 2 - 164, topY + depthH - 22, 328, 76, 16); c.fill(); c.stroke();
+    c.fillStyle = '#FF7A22';
+    roundRectPath(c, W / 2 - 146, topY + depthH - 12, 292, 9, 4.5); c.fill();
+    c.fillStyle = '#241736'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.font = `800 35px ${FONT_UI}`;
+    c.fillText(label, W / 2, topY + depthH + 22);
+    c.restore();
+  }
+  c.restore();
+}
+
+// Cozy 3D Night/Morning Bedroom (reused from Part 1!)
+function draw3DNightBedroom(c, t, opts = {}) {
+  const { includeBed = true, morning = false } = opts;
+
+  const bg = c.createLinearGradient(0, 0, 0, H);
+  if (morning) {
+    bg.addColorStop(0, '#5E7DA8');
+    bg.addColorStop(0.55, '#89A7CC');
+    bg.addColorStop(1, '#3D4C6E');
+  } else {
+    bg.addColorStop(0, '#131130');
+    bg.addColorStop(0.55, '#1D1947');
+    bg.addColorStop(1, '#0E0B24');
+  }
+  c.fillStyle = bg;
+  c.fillRect(0, 0, W, H);
+
+  // Ceiling & angled walls
+  c.fillStyle = morning ? '#7C9AC2' : '#18153B';
+  c.beginPath(); c.moveTo(0, 0); c.lineTo(W, 0); c.lineTo(905, 130); c.lineTo(175, 130); c.closePath(); c.fill();
+
+  c.fillStyle = morning ? '#5B7499' : '#161335';
+  c.beginPath(); c.moveTo(0, 0); c.lineTo(175, 130); c.lineTo(175, 1160); c.lineTo(0, 1400); c.closePath(); c.fill();
+
+  c.fillStyle = morning ? '#546C91' : '#110E2A';
+  c.beginPath(); c.moveTo(W, 0); c.lineTo(905, 130); c.lineTo(905, 1160); c.lineTo(W, 1400); c.closePath(); c.fill();
+
+  // Window
+  c.save();
+  const wsky = c.createLinearGradient(320, 320, 320, 740);
+  if (morning) {
+    wsky.addColorStop(0, '#A6D2F7'); wsky.addColorStop(1, '#FFE8D4');
+  } else {
+    wsky.addColorStop(0, '#090D24'); wsky.addColorStop(1, '#1A2454');
+  }
+  c.fillStyle = wsky;
+  c.strokeStyle = morning ? '#6C84AB' : '#3B3675';
+  c.lineWidth = 14;
+  roundRectPath(c, 322, 325, 436, 412, 16);
+  c.fill(); c.stroke();
+
+  if (!morning) {
+    for (let i = 0; i < 12; i++) {
+      const sx = 350 + hash(i * 15.1) * 380;
+      const sy = 355 + hash(i * 9.7) * 290;
+      drawSparkle(c, sx, sy, 6 + hash(i * 4.3) * 6, '#FFF7CC', 0.4 + 0.6 * Math.abs(Math.sin(t * 3 + i)));
+    }
+    c.fillStyle = '#FFEC9E';
+    c.beginPath(); c.arc(642, 442, 40, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#0F1536';
+    c.beginPath(); c.arc(624, 430, 34, 0, Math.PI * 2); c.fill();
+  }
+
+  c.strokeStyle = morning ? '#6C84AB' : '#3B3675';
+  c.lineWidth = 9;
+  c.beginPath();
+  c.moveTo(540, 325); c.lineTo(540, 737);
+  c.moveTo(322, 531); c.lineTo(758, 531);
+  c.stroke();
+  c.restore();
+
+  // Fairy lights (night only)
+  if (!morning) {
+    c.strokeStyle = 'rgba(210, 190, 255, 0.32)';
+    c.lineWidth = 3;
+    c.beginPath(); c.moveTo(175, 248); c.quadraticCurveTo(540, 345, 905, 248); c.stroke();
+    for (let i = 0; i < 9; i++) {
+      const u = (i + 0.5) / 9;
+      const bx = lerp(175, 905, u);
+      const by = 248 + 4 * u * (1 - u) * 50;
+      const fg = c.createRadialGradient(bx, by, 2, bx, by, 38);
+      fg.addColorStop(0, 'rgba(255, 224, 138, 0.80)');
+      fg.addColorStop(1, 'rgba(255, 180, 90, 0)');
+      c.fillStyle = fg;
+      c.beginPath(); c.arc(bx, by, 38, 0, Math.PI * 2); c.fill();
+      c.fillStyle = '#FFF4C4';
+      c.beginPath(); c.arc(bx, by, 5.5, 0, Math.PI * 2); c.fill();
+    }
+
+    // Nightstand + Mushroom Lamp
+    const lampGlow = c.createRadialGradient(132, 955, 18, 132, 975, 270);
+    lampGlow.addColorStop(0, 'rgba(255, 206, 112, 0.48)');
+    lampGlow.addColorStop(1, 'rgba(255, 160, 70, 0)');
+    c.fillStyle = lampGlow;
+    c.beginPath(); c.arc(132, 975, 270, 0, Math.PI * 2); c.fill();
+
+    c.fillStyle = '#3B2848'; c.strokeStyle = INK; c.lineWidth = 5;
+    roundRectPath(c, 34, 1040, 192, 230, 12); c.fill(); c.stroke();
+    c.fillStyle = '#C99B6B';
+    c.fillRect(124, 964, 16, 60); c.strokeRect(124, 964, 16, 60);
+    c.fillStyle = '#F9C864';
+    c.beginPath(); c.arc(132, 968, 56, Math.PI, 0); c.closePath(); c.fill(); c.stroke();
+  }
+
+  if (includeBed) {
+    c.fillStyle = '#2B2354'; c.strokeStyle = INK; c.lineWidth = 6;
+    roundRectPath(c, 168, 862, 744, 240, 28); c.fill(); c.stroke();
+    c.fillStyle = '#2A275C';
+    roundRectPath(c, -20, 1085, W + 40, 340, 30); c.fill(); c.stroke();
+    c.fillStyle = '#4B478C';
+    roundRectPath(c, 185, 978, 710, 195, 76); c.fill(); c.stroke();
+  }
+}
+
+const cachedNightBlur = document.createElement('canvas');
+cachedNightBlur.width = W; cachedNightBlur.height = H;
+let nightBlurReady = false;
+
+const cachedMorningBlur = document.createElement('canvas');
+cachedMorningBlur.width = W; cachedMorningBlur.height = H;
+let morningBlurReady = false;
+
+function drawBlurredBedroomBackdrop(c, t, morning = false) {
+  if (morning && !morningBlurReady) {
+    bgHalfCtx.clearRect(0, 0, HW, HH);
+    bgHalfCtx.save(); bgHalfCtx.scale(0.5, 0.5);
+    draw3DNightBedroom(bgHalfCtx, 0, { includeBed: false, morning: true });
+    bgHalfCtx.restore();
+    const mc = cachedMorningBlur.getContext('2d');
+    mc.save(); mc.filter = 'blur(12px)'; mc.drawImage(bgHalf, -24, -24, W + 48, H + 48); mc.restore();
+    mc.fillStyle = 'rgba(24, 34, 58, 0.34)'; mc.fillRect(0, 0, W, H);
+    morningBlurReady = true;
+  } else if (!morning && !nightBlurReady) {
+    bgHalfCtx.clearRect(0, 0, HW, HH);
+    bgHalfCtx.save(); bgHalfCtx.scale(0.5, 0.5);
+    draw3DNightBedroom(bgHalfCtx, 0, { includeBed: false, morning: false });
+    bgHalfCtx.restore();
+    const nc = cachedNightBlur.getContext('2d');
+    nc.save(); nc.filter = 'blur(12px)'; nc.drawImage(bgHalf, -24, -24, W + 48, H + 48); nc.restore();
+    nc.fillStyle = 'rgba(10, 7, 24, 0.44)'; nc.fillRect(0, 0, W, H);
+    nightBlurReady = true;
+  }
+
+  c.drawImage(morning ? cachedMorningBlur : cachedNightBlur, 0, 0);
+
+  for (let i = 0; i < 8; i++) {
+    const bx = hash(i * 11.3) * W;
+    const by = (hash(i * 23.7) * H + Math.sin(t * 0.8 + i) * 20 + H) % H;
+    const br = 45 + hash(i * 5.1) * 90;
+    const bg = c.createRadialGradient(bx, by, 4, bx, by, br);
+    bg.addColorStop(0, morning ? 'rgba(200, 230, 255, 0.16)' : (i % 3 === 0 ? 'rgba(255, 205, 120, 0.16)' : 'rgba(130, 165, 255, 0.13)'));
+    bg.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    c.fillStyle = bg;
+    c.beginPath(); c.arc(bx, by, br, 0, Math.PI * 2); c.fill();
+  }
+}
+
+// ===== 3D PHONE FRAME + CARTOON HAND & THUMB (REUSED FROM PART 1) =====
+function drawPhoneFrame(c, x, y, w, h, timeStr, drawScreenFn, opts = {}) {
+  const { tilt = 0, glossPos = 0.35, lightStatusBar = false, lowBattery = false, hideStatusBar = false } = opts;
+  c.save();
+  c.translate(x + w / 2, y + h / 2);
+  c.rotate(tilt);
+  c.translate(-w / 2, -h / 2);
+
+  const sg = c.createRadialGradient(w / 2, h / 2, w * 0.25, w / 2, h / 2, w * 0.85);
+  sg.addColorStop(0, 'rgba(145, 200, 255, 0.22)');
+  sg.addColorStop(1, 'rgba(145, 200, 255, 0)');
+  c.fillStyle = sg;
+  c.fillRect(-160, -160, w + 320, h + 320);
+
+  c.fillStyle = 'rgba(5, 3, 14, 0.62)';
+  roundRectPath(c, 20, 32, w, h, 72); c.fill();
+
+  c.fillStyle = '#4B4173';
+  roundRectPath(c, -8, 220, 10, 74, 4); c.fill();
+  roundRectPath(c, -8, 316, 10, 74, 4); c.fill();
+  roundRectPath(c, w - 2, 270, 10, 108, 4); c.fill();
+
+  const bz = c.createLinearGradient(0, 0, w, h);
+  bz.addColorStop(0, '#4E4475'); bz.addColorStop(0.4, '#221C38'); bz.addColorStop(1, '#3D3461');
+  c.fillStyle = bz; c.strokeStyle = '#6A5F99'; c.lineWidth = 5;
+  roundRectPath(c, 0, 0, w, h, 68); c.fill(); c.stroke();
+
+  const pad = 24, sw = w - pad * 2, sh = h - pad * 2;
+  c.save();
+  roundRectPath(c, pad, pad, sw, sh, 48);
+  c.clip();
+
+  c.fillStyle = '#FAF9FE';
+  c.fillRect(pad, pad, sw, sh);
+
+  c.save();
+  c.translate(pad, pad);
+  drawScreenFn(c, sw, sh);
+
+  if (!hideStatusBar) {
+    const fgCol = lightStatusBar ? '#FFFFFF' : '#1E1833';
+    c.fillStyle = fgCol;
+    c.font = `800 24px ${FONT_UI}`;
+    c.textAlign = 'left';
+    c.textBaseline = 'middle';
+    c.fillText(timeStr, 36, 34);
+
+    const bx = sw - 122;
+    for (let b = 0; b < 4; b++) {
+      c.fillRect(bx + b * 7, 40 - (b + 1) * 3.5, 4.5, (b + 1) * 3.5);
+    }
+    c.strokeStyle = fgCol; c.lineWidth = 2.6;
+    roundRectPath(c, sw - 74, 24, 38, 20, 4); c.stroke();
+    c.fillStyle = lowBattery ? '#FF4D6A' : (lightStatusBar ? '#A8F5C2' : '#35C77B');
+    roundRectPath(c, sw - 70, 28, lowBattery ? 10 : 24, 12, 2); c.fill();
+    c.fillStyle = fgCol;
+    c.fillRect(sw - 34, 30, 4, 8);
+  }
+  c.restore();
+
+  // Dynamic Island
+  c.fillStyle = '#151024';
+  roundRectPath(c, w / 2 - 74, pad + 14, 148, 28, 14); c.fill();
+  c.fillStyle = '#2E3B6E';
+  c.beginPath(); c.arc(w / 2 + 44, pad + 28, 6, 0, Math.PI * 2); c.fill();
+
+  // Specular glass sheen
+  const gx = lerp(-sw * 0.4, sw * 1.2, glossPos);
+  const sheen = c.createLinearGradient(gx, 0, gx + 220, sh);
+  sheen.addColorStop(0, 'rgba(255, 255, 255, 0)');
+  sheen.addColorStop(0.5, 'rgba(255, 255, 255, 0.06)');
+  sheen.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  c.fillStyle = sheen;
+  c.fillRect(pad, pad, sw, sh);
+
+  c.restore();
+  c.restore();
+}
+
+function drawCartoonHandThumb(c, tipX, tipY, opts = {}) {
+  const { angle = -0.45, scale = 1.0, pressing = 0, shakeX = 0, shakeY = 0 } = opts;
+  c.save();
+  c.translate(tipX + shakeX, tipY + shakeY);
+  c.rotate(angle);
+  const s = scale * lerp(1.0, 0.93, pressing);
+  c.scale(s, s);
+
+  c.fillStyle = `rgba(20, 12, 42, ${lerp(0.24, 0.14, pressing)})`;
+  c.beginPath();
+  c.moveTo(-18, 18); c.bezierCurveTo(-48, 88, -56, 200, -18, 310);
+  c.lineTo(145, 420); c.lineTo(220, 320);
+  c.bezierCurveTo(135, 195, 76, 120, 44, 34); c.bezierCurveTo(32, 0, -4, -4, -18, 18);
+  c.closePath(); c.fill();
+
+  const sk = c.createLinearGradient(-44, 0, 120, 260);
+  sk.addColorStop(0, '#FFE4CF'); sk.addColorStop(0.55, '#F8C9AA'); sk.addColorStop(1, '#E6AC89');
+  c.fillStyle = sk; c.strokeStyle = INK; c.lineWidth = 7.5; c.lineJoin = 'round';
+  c.beginPath();
+  c.moveTo(0, -14);
+  c.bezierCurveTo(-36, -12, -46, 28, -42, 74);
+  c.bezierCurveTo(-40, 126, -54, 185, -36, 255);
+  c.bezierCurveTo(-18, 325, 24, 395, 72, 465);
+  c.lineTo(240, 375);
+  c.bezierCurveTo(180, 270, 126, 185, 62, 130);
+  c.bezierCurveTo(44, 96, 44, 48, 38, 16);
+  c.bezierCurveTo(34, -8, 16, -15, 0, -14);
+  c.closePath(); c.fill(); c.stroke();
+
+  const ng = c.createLinearGradient(-22, 4, 22, 56);
+  ng.addColorStop(0, '#FFF5EE'); ng.addColorStop(1, '#FFDFD3');
+  c.fillStyle = ng; c.strokeStyle = '#C48B73'; c.lineWidth = 3.6;
+  roundRectPath(c, -23, 6, 46, 48, 20); c.fill(); c.stroke();
+
+  c.fillStyle = '#7568B8'; c.strokeStyle = INK; c.lineWidth = 7.5;
+  c.beginPath();
+  c.moveTo(28, 370); c.lineTo(222, 275); c.lineTo(310, 460); c.lineTo(105, 565);
+  c.closePath(); c.fill(); c.stroke();
+  c.restore();
+}
+
+// ===== WHATSAPP-STYLE CHAT ENGINE (SCENES 6-9: 30-55s) =====
+
+// Pre-rendered subtle cream patterned doodle wallpaper tile
+const waWallTile = document.createElement('canvas');
+waWallTile.width = 160;
+waWallTile.height = 160;
+(function buildWAWallpaperTile() {
+  const tc = waWallTile.getContext('2d');
+  tc.fillStyle = '#EFE7DD';
+  tc.fillRect(0, 0, 160, 160);
+  tc.strokeStyle = 'rgba(176, 162, 145, 0.34)';
+  tc.fillStyle = 'rgba(176, 162, 145, 0.25)';
+  tc.lineWidth = 2.2;
+  tc.lineCap = 'round';
+  // Tiny doodle chat bubble
+  roundRectPath(tc, 18, 20, 28, 20, 7); tc.stroke();
+  // Tiny star
+  drawSparkle(tc, 118, 32, 10, 'rgba(176, 162, 145, 0.32)', 1, 0.3);
+  // Tiny heart
+  drawHeart(tc, 44, 106, 9, null, 'rgba(176, 162, 145, 0.32)', 2, 1);
+  // Tiny musical note
+  tc.beginPath(); tc.arc(118, 122, 5, 0, Math.PI * 2); tc.stroke();
+  tc.beginPath(); tc.moveTo(123, 122); tc.lineTo(123, 98); tc.lineTo(136, 94); tc.stroke();
+  // Tiny crescent moon
+  tc.beginPath(); tc.arc(78, 72, 9, 0.5, Math.PI * 1.7); tc.stroke();
+  // Small decorative dots
+  for (const [dx, dy] of [[84, 24], [142, 76], [20, 78], [86, 144]]) {
+    tc.beginPath(); tc.arc(dx, dy, 2.5, 0, Math.PI * 2); tc.fill();
+  }
+})();
+
+function wrapLines(c, text, maxWidth) {
+  const words = text.split(' ');
+  const lines = [];
+  let line = '';
+  for (const w of words) {
+    const test = line ? line + ' ' + w : w;
+    if (c.measureText(test).width > maxWidth && line) {
+      lines.push(line);
+      line = w;
+    } else {
+      line = test;
+    }
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
+function drawWAStatusIcon(c, x, y, status, t) {
+  c.save();
+  c.translate(x, y);
+  if (status === 'clock') {
+    c.strokeStyle = '#7A8B82';
+    c.lineWidth = 2.4;
+    c.beginPath(); c.arc(0, 0, 8.5, 0, Math.PI * 2); c.stroke();
+    // Spinning clock hands!
+    const a = t * 9.5;
+    c.beginPath();
+    c.moveTo(0, 0); c.lineTo(Math.cos(a) * 5.5, Math.sin(a) * 5.5);
+    c.moveTo(0, 0); c.lineTo(Math.cos(a * 0.25) * 4, Math.sin(a * 0.25) * 4);
+    c.stroke();
+  } else if (status === 'check1') {
+    c.strokeStyle = '#7A8B82';
+    c.lineWidth = 3.0;
+    c.lineCap = 'round'; c.lineJoin = 'round';
+    c.beginPath();
+    c.moveTo(-6, 1); c.lineTo(-1, 6); c.lineTo(8, -6);
+    c.stroke();
+  } else if (status === 'check2_grey' || status === 'check2_blue') {
+    const isBlue = status === 'check2_blue';
+    if (isBlue) {
+      c.shadowColor = 'rgba(52, 183, 241, 0.72)';
+      c.shadowBlur = 10;
+    }
+    c.strokeStyle = isBlue ? '#34B7F1' : '#7A8B82';
+    c.lineWidth = 3.2;
+    c.lineCap = 'round'; c.lineJoin = 'round';
+    // Left check
+    c.beginPath();
+    c.moveTo(-11, 1); c.lineTo(-6, 6); c.lineTo(3, -6);
+    c.stroke();
+    // Right check
+    c.beginPath();
+    c.moveTo(-3, 1); c.lineTo(2, 6); c.lineTo(11, -6);
+    c.stroke();
+  }
+  c.restore();
+}
+
+function drawWAKeyboard(c, sw, topY, activeKey = null) {
+  const kh = 345;
+  c.save();
+  c.fillStyle = '#D5D9DF';
+  c.fillRect(0, topY, sw, kh + 40);
+
+  const rows = [
+    ['Q','W','E','R','T','Y','U','I','O','P'],
+    ['A','S','D','F','G','H','J','K','L'],
+    ['SHIFT','Z','X','C','V','B','N','M','BKSP'],
+    ['123','SPASI','ENTER'],
+  ];
+  const rowH = 66;
+  const gapX = 9;
+  const gapY = 14;
+  const ak = activeKey ? activeKey.toUpperCase() : null;
+
+  rows.forEach((row, rIdx) => {
+    const y = topY + 14 + rIdx * (rowH + gapY);
+    if (rIdx < 2) {
+      const kw = (sw - 24 - gapX * (row.length - 1)) / row.length;
+      const startX = (sw - (row.length * kw + (row.length - 1) * gapX)) / 2;
+      row.forEach((k, i) => {
+        const x = startX + i * (kw + gapX);
+        const lit = ak === k;
+        drawKeyCap(c, x, y, kw, rowH, k, lit, false);
+      });
+    } else if (rIdx === 2) {
+      const specW = 86;
+      const kw = (sw - 24 - specW * 2 - gapX * 8) / 7;
+      let x = 12;
+      row.forEach((k) => {
+        const isSpec = (k === 'SHIFT' || k === 'BKSP');
+        const w = isSpec ? specW : kw;
+        const lit = ak === k;
+        drawKeyCap(c, x, y, w, rowH, k === 'SHIFT' ? '^' : (k === 'BKSP' ? 'DEL' : k), lit, isSpec);
+        x += w + gapX;
+      });
+    } else {
+      // Bottom row: 123 | SPASI | ENTER
+      drawKeyCap(c, 12, y, 134, rowH, '123', false, true);
+      drawKeyCap(c, 156, y, sw - 312, rowH, 'spasi', ak === ' ' || ak === 'SPASI', false);
+      drawKeyCap(c, sw - 146, y, 134, rowH, 'kirim', ak === 'ENTER', true);
+    }
+  });
+  c.restore();
+}
+
+function drawKeyCap(c, x, y, w, h, label, lit, isSpecial) {
+  c.save();
+  // Key drop shadow
+  c.fillStyle = lit ? 'rgba(18, 140, 126, 0.35)' : 'rgba(60, 68, 82, 0.25)';
+  roundRectPath(c, x, y + 4, w, h, 12);
+  c.fill();
+
+  c.fillStyle = lit ? '#7BE0B8' : (isSpecial ? '#B8C0CC' : '#FFFFFF');
+  roundRectPath(c, x, y + (lit ? 2 : 0), w, h, 12);
+  c.fill();
+
+  c.fillStyle = lit ? '#0A473D' : '#1E232E';
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+  c.font = `700 ${label.length > 1 ? 22 : 28}px ${FONT_UI}`;
+  c.fillText(label, x + w / 2, y + h / 2 + (lit ? 2 : 0));
+
+  // Floating pop preview above lit letter key!
+  if (lit && label.length === 1) {
+    c.fillStyle = '#0B6B5F';
+    roundRectPath(c, x - 6, y - 58, w + 12, 54, 14);
+    c.fill();
+    c.fillStyle = '#FFFFFF';
+    c.font = `800 32px ${FONT_UI}`;
+    c.fillText(label, x + w / 2, y - 30);
+  }
+  c.restore();
+}
+
+function drawWhatsAppScreen(sc, sw, sh, opts) {
+  const {
+    headerStatus = 'online',
+    messages = [], // [{ from: 'me'|'them', text, time, status, pop: 0..1, launchP: 0..1 }]
+    showTypingBubble = false,
+    inputText = '',
+    cursorOn = true,
+    showKeyboard = true,
+    activeKey = null,
+    sendBounce = 0, // 0..1 bounce progress
+    scrollExtra = 0,
+    t = 0,
+  } = opts;
+
+  // 1. Cream patterned WhatsApp wallpaper
+  const pat = sc.createPattern(waWallTile, 'repeat');
+  sc.fillStyle = pat || '#EFE7DD';
+  sc.fillRect(0, 0, sw, sh);
+
+  const headerH = 166;
+  const kbTop = showKeyboard ? sh - 348 : sh;
+  const inputBarH = 92;
+  const chatBottom = kbTop - inputBarH - 12;
+
+  // 2. Scrollable Message List area (clipped cleanly between header & input bar!)
+  sc.save();
+  sc.beginPath();
+  sc.rect(0, headerH, sw, chatBottom - headerH + 6);
+  sc.clip();
+
+  // Compute all bubble layouts first so older bubbles smoothly rise when new ones arrive!
+  const maxBubbleW = sw * 0.76;
+  const padX = 24, padY = 18, lineH = 38;
+  sc.font = `600 28px ${FONT_UI}`;
+
+  const laidOut = messages.map((m) => {
+    const lines = wrapLines(sc, m.text, maxBubbleW - padX * 2);
+    let maxLineW = 0;
+    for (const ln of lines) maxLineW = Math.max(maxLineW, sc.measureText(ln).width);
+    const bw = clamp(maxLineW + padX * 2 + 28, 220, maxBubbleW);
+    const bh = lines.length * lineH + padY * 2 + 26;
+    return { ...m, lines, bw, bh };
+  });
+
+  let totalH = 74; // date chip height + margin
+  for (const b of laidOut) totalH += b.bh + 18;
+  if (showTypingBubble) totalH += 78;
+
+  // Auto-scroll smoothly upward when content fills area, plus smooth slide-up offset
+  const availH = chatBottom - headerH - 22;
+  const baseTop = headerH + 18 - Math.max(0, totalH - availH) - scrollExtra;
+
+  // Date pill "HARI INI"
+  let curY = baseTop;
+  sc.fillStyle = 'rgba(225, 240, 248, 0.92)';
+  roundRectPath(sc, sw / 2 - 78, curY, 156, 40, 14);
+  sc.fill();
+  sc.fillStyle = '#536470';
+  sc.textAlign = 'center';
+  sc.textBaseline = 'middle';
+  sc.font = `700 20px ${FONT_UI}`;
+  sc.fillText('HARI INI', sw / 2, curY + 21);
+  curY += 62;
+
+  // Render each message bubble
+  laidOut.forEach((b) => {
+    const popS = b.pop !== undefined ? easeOutBack(clamp(b.pop, 0, 1)) : 1;
+    const launchP = b.launchP !== undefined ? easeOutCubic(clamp(b.launchP, 0, 1)) : 1;
+    const isMe = b.from === 'me';
+    const targetX = isMe ? sw - 26 - b.bw : 26;
+    const drawY = lerp(chatBottom - 30, curY, launchP);
+
+    sc.save();
+    sc.translate(targetX + (isMe ? b.bw : 0), drawY + b.bh / 2);
+    sc.scale(popS, popS);
+    sc.translate(-(isMe ? b.bw : 0), -b.bh / 2);
+
+    // Soft bubble shadow
+    sc.fillStyle = 'rgba(30, 35, 30, 0.12)';
+    roundRectPath(sc, 0, 4, b.bw, b.bh, 22);
+    sc.fill();
+
+    // Bubble fill
+    sc.fillStyle = isMe ? '#DCF8C6' : '#FFFFFF';
+    roundRectPath(sc, 0, 0, b.bw, b.bh, 22);
+    sc.fill();
+
+    // Pointed WhatsApp bubble tail
+    sc.beginPath();
+    if (isMe) {
+      sc.moveTo(b.bw - 8, 0); sc.lineTo(b.bw + 14, 0); sc.lineTo(b.bw - 4, 22);
+    } else {
+      sc.moveTo(8, 0); sc.lineTo(-14, 0); sc.lineTo(4, 22);
+    }
+    sc.closePath();
+    sc.fill();
+
+    // Message text
+    sc.fillStyle = '#19221E';
+    sc.textAlign = 'left';
+    sc.textBaseline = 'top';
+    sc.font = `600 28px ${FONT_UI}`;
+    b.lines.forEach((ln, li) => {
+      sc.fillText(ln, padX, padY + li * lineH);
+    });
+
+    // Timestamp + Status Ticks
+    sc.fillStyle = '#6A7B72';
+    sc.textAlign = 'right';
+    sc.textBaseline = 'middle';
+    sc.font = `600 20px ${FONT_UI}`;
+    const metaY = b.bh - 20;
+    if (isMe) {
+      sc.fillText(b.time || '21.30', b.bw - 46, metaY);
+      drawWAStatusIcon(sc, b.bw - 24, metaY, b.status || 'clock', t);
+    } else {
+      sc.fillText(b.time || '21.32', b.bw - 18, metaY);
+    }
+    sc.restore();
+
+    curY += b.bh + 18;
+  });
+
+  // Animated 3 bouncing dots typing bubble on left!
+  if (showTypingBubble) {
+    sc.save();
+    sc.fillStyle = 'rgba(30, 35, 30, 0.12)';
+    roundRectPath(sc, 26, curY + 4, 134, 64, 24); sc.fill();
+    sc.fillStyle = '#FFFFFF';
+    roundRectPath(sc, 26, curY, 134, 64, 24); sc.fill();
+    sc.beginPath(); sc.moveTo(34, curY); sc.lineTo(14, curY); sc.lineTo(30, curY + 20); sc.closePath(); sc.fill();
+
+    for (let d = 0; d < 3; d++) {
+      const bounce = Math.max(0, Math.sin(t * 7.5 - d * 0.9)) * 12;
+      sc.fillStyle = '#6D7F76';
+      sc.beginPath();
+      sc.arc(62 + d * 30, curY + 34 - bounce, 7.5, 0, Math.PI * 2);
+      sc.fill();
+    }
+    sc.restore();
+  }
+  sc.restore(); // end chat scroll clip
+
+  // 3. Dark Green WhatsApp Header (#075E54)
+  const hg = sc.createLinearGradient(0, 0, 0, headerH);
+  hg.addColorStop(0, '#075E54');
+  hg.addColorStop(1, '#0A6E62');
+  sc.fillStyle = hg;
+  sc.fillRect(0, 0, sw, headerH);
+
+  // Back arrow
+  sc.strokeStyle = '#FFFFFF'; sc.lineWidth = 4.5; sc.lineCap = 'round'; sc.lineJoin = 'round';
+  sc.beginPath(); sc.moveTo(46, 102); sc.lineTo(28, 116); sc.lineTo(46, 130); sc.stroke();
+
+  // Palduy Circular Avatar
+  sc.save();
+  sc.beginPath(); sc.arc(96, 116, 36, 0, Math.PI * 2); sc.fillStyle = '#D9EEFF'; sc.fill(); sc.clip();
+  drawPalduy(sc, 96, 124, 0.30, { showBody: true });
+  sc.restore();
+  sc.strokeStyle = 'rgba(255,255,255,0.45)'; sc.lineWidth = 2.5;
+  sc.beginPath(); sc.arc(96, 116, 36, 0, Math.PI * 2); sc.stroke();
+
+  // Name "Palduy" + live status below name
+  sc.fillStyle = '#FFFFFF';
+  sc.textAlign = 'left';
+  sc.textBaseline = 'middle';
+  sc.font = `800 34px ${FONT_UI}`;
+  sc.fillText('Palduy', 148, 102);
+
+  sc.fillStyle = headerStatus === 'mengetik...' ? '#8EF7C8' : 'rgba(224, 245, 240, 0.88)';
+  sc.font = (headerStatus === 'mengetik...' ? '700' : '500') + ` 23px ${FONT_UI}`;
+  sc.fillText(headerStatus, 148, 136);
+
+  // Right header icons (video cam, phone, 3 dots)
+  sc.strokeStyle = 'rgba(255,255,255,0.88)'; sc.fillStyle = 'rgba(255,255,255,0.88)'; sc.lineWidth = 3.5;
+  roundRectPath(sc, sw - 166, 104, 30, 22, 5); sc.stroke();
+  sc.beginPath(); sc.moveTo(sw - 134, 111); sc.lineTo(sw - 122, 104); sc.lineTo(sw - 122, 126); sc.lineTo(sw - 134, 119); sc.closePath(); sc.fill();
+  for (let i = 0; i < 3; i++) {
+    sc.beginPath(); sc.arc(sw - 42, 102 + i * 13, 3.5, 0, Math.PI * 2); sc.fill();
+  }
+
+  // 4. Bottom Input Bar + Bouncing Green Send Button
+  const barY = kbTop - inputBarH;
+  sc.fillStyle = '#EFE7DD';
+  sc.fillRect(0, barY - 6, sw, inputBarH + 8);
+
+  // White input pill
+  const pillW = sw - 118;
+  sc.fillStyle = '#FFFFFF';
+  sc.strokeStyle = 'rgba(0,0,0,0.08)'; sc.lineWidth = 2;
+  roundRectPath(sc, 16, barY + 6, pillW, 74, 37);
+  sc.fill(); sc.stroke();
+
+  // Cute smiley icon left
+  sc.strokeStyle = '#7C8B84'; sc.lineWidth = 3.2;
+  sc.beginPath(); sc.arc(54, barY + 43, 16, 0, Math.PI * 2); sc.stroke();
+  sc.fillStyle = '#7C8B84';
+  sc.beginPath(); sc.arc(49, barY + 39, 2.2, 0, Math.PI * 2); sc.arc(59, barY + 39, 2.2, 0, Math.PI * 2); sc.fill();
+  sc.beginPath(); sc.arc(54, barY + 44, 7, 0.2, Math.PI - 0.2); sc.stroke();
+
+  // Live typed text inside input box (tail-clipped so latest typed chars always visible!)
+  sc.save();
+  sc.beginPath(); sc.rect(82, barY + 8, pillW - 86, 70); sc.clip();
+  sc.textAlign = 'left'; sc.textBaseline = 'middle';
+  sc.font = `600 26px ${FONT_UI}`;
+  if (inputText) {
+    const shown = inputText + (cursorOn ? '|' : '');
+    const tw = sc.measureText(shown).width;
+    const maxW = pillW - 96;
+    const tx = tw > maxW ? 84 - (tw - maxW) : 84;
+    sc.fillStyle = '#1B2420';
+    sc.fillText(shown, tx, barY + 44);
+  } else {
+    sc.fillStyle = '#92A098';
+    sc.fillText('Ketik pesan', 84, barY + 44);
+  }
+  sc.restore();
+
+  // Circular Green Send Button (bounces on send!)
+  const sbScale = sendBounce > 0 ? lerp(0.76, 1.0, easeOutElastic(sendBounce)) : 1.0;
+  sc.save();
+  sc.translate(sw - 54, barY + 43);
+  sc.scale(sbScale, sbScale);
+  sc.fillStyle = '#0F8C7E';
+  sc.beginPath(); sc.arc(0, 0, 38, 0, Math.PI * 2); sc.fill();
+  // White paper-plane Send icon
+  sc.fillStyle = '#FFFFFF';
+  sc.beginPath();
+  sc.moveTo(-14, -13); sc.lineTo(19, 0); sc.lineTo(-14, 13); sc.lineTo(-8, 0);
+  sc.closePath(); sc.fill();
+  sc.restore();
+
+  // 5. Realistic Interactive Keyboard
+  if (showKeyboard) {
+    drawWAKeyboard(sc, sw, kbTop, activeKey);
+  }
+}
+
+// ===== SUBTITLES (ONE WORD POP — WHITE, KEY WORDS BRIGHT YELLOW) =====
+// Auto-populated from single-pass VO timings!
+const SUBTITLES = [{"s": 0.23, "e": 0.47, "word": "Jam", "key": false}, {"s": 0.47, "e": 0.69, "word": "dua", "key": false}, {"s": 0.69, "e": 1.32, "word": "pagi,", "key": true}, {"s": 1.63, "e": 1.89, "word": "jempol", "key": false}, {"s": 1.89, "e": 2.07, "word": "gua", "key": false}, {"s": 2.07, "e": 2.47, "word": "beneran", "key": false}, {"s": 2.47, "e": 3.44, "word": "kepleset,", "key": true}, {"s": 3.53, "e": 4.09, "word": "kepencet", "key": false}, {"s": 4.09, "e": 4.44, "word": "like!", "key": true}, {"s": 5.16, "e": 5.45, "word": "Panik", "key": true}, {"s": 5.45, "e": 5.96, "word": "banget!", "key": true}, {"s": 6.27, "e": 6.45, "word": "Gua", "key": false}, {"s": 6.45, "e": 6.71, "word": "langsung", "key": false}, {"s": 6.71, "e": 6.89, "word": "tap", "key": false}, {"s": 6.89, "e": 7.27, "word": "unlike", "key": true}, {"s": 7.27, "e": 8.18, "word": "berkali-kali,", "key": false}, {"s": 8.45, "e": 8.89, "word": "berharap", "key": false}, {"s": 8.89, "e": 9.01, "word": "gak", "key": false}, {"s": 9.01, "e": 9.76, "word": "ketahuan.", "key": true}, {"s": 10.18, "e": 10.67, "word": "Telat.", "key": true}, {"s": 10.67, "e": 11.01, "word": "Jam", "key": false}, {"s": 11.01, "e": 11.17, "word": "dua", "key": false}, {"s": 11.17, "e": 11.41, "word": "lewat", "key": false}, {"s": 11.41, "e": 11.58, "word": "empat", "key": false}, {"s": 11.58, "e": 11.82, "word": "belas,", "key": false}, {"s": 12.41, "e": 12.79, "word": "temennya", "key": false}, {"s": 12.79, "e": 12.91, "word": "udah", "key": false}, {"s": 12.91, "e": 13.23, "word": "keburu", "key": false}, {"s": 13.23, "e": 13.78, "word": "liat,", "key": false}, {"s": 13.89, "e": 14.01, "word": "terus", "key": false}, {"s": 14.01, "e": 14.45, "word": "ngabarin", "key": true}, {"s": 14.45, "e": 14.72, "word": "dia.", "key": true}, {"s": 15.23, "e": 15.65, "word": "Paginya", "key": false}, {"s": 15.65, "e": 15.97, "word": "jam", "key": false}, {"s": 15.97, "e": 16.34, "word": "tujuh,", "key": false}, {"s": 16.71, "e": 16.93, "word": "gua", "key": false}, {"s": 16.93, "e": 17.17, "word": "cek", "key": false}, {"s": 17.17, "e": 17.58, "word": "lagi.", "key": false}, {"s": 17.83, "e": 18.23, "word": "Pengguna", "key": true}, {"s": 18.23, "e": 18.51, "word": "tidak", "key": true}, {"s": 18.51, "e": 19.16, "word": "ditemukan.", "key": true}, {"s": 19.57, "e": 19.79, "word": "Gua", "key": false}, {"s": 19.79, "e": 20.32, "word": "di-block.", "key": true}, {"s": 22.28, "e": 22.45, "word": "Di", "key": false}, {"s": 22.45, "e": 23.1, "word": "kelas,", "key": false}, {"s": 23.37, "e": 23.77, "word": "semua", "key": false}, {"s": 23.77, "e": 24.31, "word": "mendadak", "key": false}, {"s": 24.31, "e": 24.61, "word": "terasa", "key": false}, {"s": 24.61, "e": 25.22, "word": "hampa.", "key": true}, {"s": 25.41, "e": 25.81, "word": "Palduy", "key": true}, {"s": 25.81, "e": 26.09, "word": "lewat", "key": false}, {"s": 26.09, "e": 26.23, "word": "di", "key": false}, {"s": 26.23, "e": 26.49, "word": "depan", "key": false}, {"s": 26.49, "e": 26.9, "word": "gua,", "key": false}, {"s": 27.29, "e": 27.53, "word": "tanpa", "key": false}, {"s": 27.53, "e": 27.85, "word": "nengok", "key": true}, {"s": 27.85, "e": 28.23, "word": "sedikit", "key": false}, {"s": 28.23, "e": 28.54, "word": "pun.", "key": false}, {"s": 30.45, "e": 31.08, "word": "Malemnya,", "key": false}, {"s": 31.33, "e": 31.59, "word": "gua", "key": false}, {"s": 31.59, "e": 32.03, "word": "beranikan", "key": false}, {"s": 32.03, "e": 32.39, "word": "diri", "key": false}, {"s": 32.39, "e": 32.69, "word": "nge-chat", "key": true}, {"s": 32.69, "e": 33.04, "word": "dia.", "key": true}, {"s": 33.35, "e": 33.96, "word": "Ngetik,", "key": true}, {"s": 34.19, "e": 34.72, "word": "hapus,", "key": true}, {"s": 35.13, "e": 35.33, "word": "ketik", "key": false}, {"s": 35.33, "e": 35.74, "word": "lagi.", "key": false}, {"s": 36.13, "e": 36.53, "word": "Akhirnya", "key": false}, {"s": 36.53, "e": 36.69, "word": "gua", "key": false}, {"s": 36.69, "e": 37.24, "word": "kirim.", "key": true}, {"s": 37.39, "e": 37.64, "word": "Dul,", "key": false}, {"s": 37.91, "e": 38.07, "word": "ini", "key": false}, {"s": 38.07, "e": 38.342, "word": "Nara", "key": true}, {"s": 38.342, "e": 38.71, "word": "Kelompok", "key": false}, {"s": 38.71, "e": 39.24, "word": "tujuh.", "key": false}, {"s": 39.33, "e": 39.47, "word": "Yang", "key": false}, {"s": 39.47, "e": 39.77, "word": "semalem", "key": false}, {"s": 39.77, "e": 40.23, "word": "kepencet", "key": false}, {"s": 40.23, "e": 40.43, "word": "like", "key": false}, {"s": 40.43, "e": 40.65, "word": "itu", "key": false}, {"s": 40.65, "e": 40.98, "word": "gua.", "key": false}, {"s": 41.19, "e": 41.39, "word": "Gua", "key": false}, {"s": 41.39, "e": 41.65, "word": "stalk", "key": false}, {"s": 41.65, "e": 42.34, "word": "kejauhan.", "key": false}, {"s": 42.51, "e": 42.79, "word": "Maaf", "key": true}, {"s": 42.79, "e": 42.95, "word": "ya,", "key": false}, {"s": 42.95, "e": 43.29, "word": "bikin", "key": false}, {"s": 43.29, "e": 43.45, "word": "lu", "key": false}, {"s": 43.45, "e": 43.92, "word": "risih.", "key": true}, {"s": 44.09, "e": 44.43, "word": "Centang", "key": true}, {"s": 44.43, "e": 44.98, "word": "biru.", "key": true}, {"s": 45.03, "e": 45.25, "word": "Dia", "key": false}, {"s": 45.25, "e": 45.51, "word": "lagi", "key": false}, {"s": 45.51, "e": 46.1, "word": "mengetik.", "key": true}, {"s": 46.19, "e": 46.47, "word": "Jantung", "key": true}, {"s": 46.47, "e": 46.69, "word": "gua", "key": false}, {"s": 46.69, "e": 47.05, "word": "rasanya", "key": false}, {"s": 47.05, "e": 47.23, "word": "mau", "key": false}, {"s": 47.23, "e": 47.76, "word": "copot.", "key": true}, {"s": 49.18, "e": 49.54, "word": "Haha", "key": false}, {"s": 49.89, "e": 50.23, "word": "santai", "key": false}, {"s": 50.23, "e": 50.52, "word": "Nar,", "key": false}, {"s": 50.75, "e": 50.89, "word": "udah", "key": false}, {"s": 50.89, "e": 51.05, "word": "gua", "key": false}, {"s": 51.05, "e": 51.39, "word": "unblock", "key": true}, {"s": 51.39, "e": 51.66, "word": "kok.", "key": false}, {"s": 51.75, "e": 51.95, "word": "Cuma", "key": false}, {"s": 51.95, "e": 52.45, "word": "kemarin", "key": false}, {"s": 52.45, "e": 52.79, "word": "cewek", "key": true}, {"s": 52.79, "e": 52.87, "word": "gua", "key": false}, {"s": 52.85, "e": 53.15, "word": "sempet", "key": false}, {"s": 53.15, "e": 53.54, "word": "nanya", "key": false}, {"s": 53.71, "e": 53.91, "word": "siapa", "key": false}, {"s": 53.91, "e": 54.11, "word": "yang", "key": false}, {"s": 54.11, "e": 54.42, "word": "like,", "key": false}, {"s": 54.57, "e": 54.73, "word": "jadi", "key": false}, {"s": 54.73, "e": 54.93, "word": "gua", "key": false}, {"s": 54.93, "e": 55.23, "word": "private", "key": true}, {"s": 55.23, "e": 55.78, "word": "bentar.", "key": false}, {"s": 56.13, "e": 56.61, "word": "Besoknya", "key": false}, {"s": 56.61, "e": 56.75, "word": "di", "key": false}, {"s": 56.75, "e": 57.03, "word": "koridor", "key": false}, {"s": 57.03, "e": 57.72, "word": "kampus,", "key": false}, {"s": 57.91, "e": 58.03, "word": "gua", "key": false}, {"s": 58.03, "e": 58.29, "word": "liat", "key": false}, {"s": 58.29, "e": 58.49, "word": "dia", "key": false}, {"s": 58.49, "e": 58.703, "word": "senyum", "key": true}, {"s": 58.703, "e": 59.047, "word": "manis", "key": false}, {"s": 59.05, "e": 59.31, "word": "banget.", "key": false}, {"s": 59.31, "e": 59.93, "word": "Ternyata", "key": false}, {"s": 59.93, "e": 60.13, "word": "buat", "key": false}, {"s": 60.13, "e": 60.72, "word": "pacarnya,", "key": true}, {"s": 60.97, "e": 61.15, "word": "anak", "key": false}, {"s": 61.15, "e": 61.86, "word": "kedokteran.", "key": true}, {"s": 62.23, "e": 62.91, "word": "Ternyata", "key": false}, {"s": 62.91, "e": 63.75, "word": "dari", "key": false}, {"s": 63.75, "e": 64.47, "word": "awal,", "key": false}, {"s": 64.47, "e": 65.11, "word": "gua", "key": false}, {"s": 65.11, "e": 65.37, "word": "cuma", "key": false}, {"s": 65.37, "e": 65.91, "word": "figuran", "key": true}, {"s": 65.91, "e": 66.11, "word": "di", "key": false}, {"s": 66.11, "e": 66.41, "word": "cerita", "key": true}, {"s": 66.41, "e": 66.78, "word": "orang.", "key": true}];
+
+function drawSubtitle(c, t) {
+  const active = SUBTITLES.find(item => t >= item.s && t < item.e);
+  if (!active) return;
+
+  const localT = t - active.s;
+  const pop = easeOutBack(clamp(localT / 0.13, 0, 1));
+  const scale = lerp(0.58, 1.0, pop);
+  const fadeOut = clamp((active.e - t) / 0.06, 0, 1);
+  const isKey = !!active.key;
+  const tilt = isKey ? Math.sin(active.s * 17.3) * 0.03 : 0;
+
+  c.save();
+  c.translate(W / 2, 1715);
+  c.rotate(tilt);
+  c.scale(scale, scale);
+  c.globalAlpha = fadeOut;
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+  c.font = `700 ${isKey ? 100 : 90}px ${FONT_DISPLAY}`;
+
+  c.shadowColor = 'rgba(14, 6, 30, 0.80)';
+  c.shadowBlur = 24;
+  c.shadowOffsetY = 9;
+
+  c.strokeStyle = '#1D102E';
+  c.lineWidth = 22;
+  c.lineJoin = 'round';
+  c.strokeText(active.word, 0, 0);
+
+  c.shadowColor = 'transparent';
+  c.fillStyle = isKey ? '#FFE347' : '#FFFFFF';
+  c.fillText(active.word, 0, 0);
+  c.restore();
+}
+
+// ===== SHARED RESBOB POST RENDERER (SCENES 1 & 2) =====
+function drawResbobPostScreen(sc, sw, sh, liked, likePulse = 0) {
+  // Header
+  sc.save();
+  sc.beginPath(); sc.arc(108, 122, 46, 0, Math.PI * 2); sc.fillStyle = '#FFE8B6'; sc.fill(); sc.clip();
+  drawChibiAvatar(sc, 108, 130, 0.40, { hairColor: '#6B4226', shirtColor: '#56B38B', smile: 'grin' });
+  sc.restore();
+  sc.strokeStyle = INK; sc.lineWidth = 4.5;
+  sc.beginPath(); sc.arc(108, 122, 46, 0, Math.PI * 2); sc.stroke();
+
+  sc.fillStyle = '#1B162C'; sc.textAlign = 'left'; sc.font = `800 35px ${FONT_UI}`;
+  sc.fillText('resbob_aja', 176, 114);
+  sc.fillStyle = '#FFE6EC';
+  roundRectPath(sc, 174, 130, 224, 34, 10); sc.fill();
+  sc.fillStyle = '#D93B5C'; sc.font = `700 23px ${FONT_UI}`;
+  sc.fillText('47 minggu lalu', 188, 155);
+
+  // Old throwback photo of casual Palduy
+  sc.save();
+  roundRectPath(sc, 40, 198, sw - 80, 650, 24);
+  const sky = sc.createLinearGradient(0, 198, 0, 848);
+  sky.addColorStop(0, '#A6DBFF'); sky.addColorStop(0.65, '#E4F5FF'); sky.addColorStop(1, '#FFF3D4');
+  sc.fillStyle = sky; sc.fill(); sc.clip();
+  sc.fillStyle = '#87C97E';
+  sc.beginPath(); sc.arc(110, 650, 135, 0, Math.PI * 2); sc.arc(660, 640, 155, 0, Math.PI * 2); sc.fill();
+  sc.fillStyle = '#A8DC9B'; sc.fillRect(40, 680, sw - 80, 180);
+  drawPalduy(sc, sw / 2, 565, 2.30, { shirtMode: 'casual', mouth: 'big_smile', blush: 0.34, warmRim: 0.65 });
+  sc.fillStyle = 'rgba(255, 200, 110, 0.88)'; sc.font = `700 22px ${FONT_UI}`; sc.textAlign = 'right';
+  sc.fillText('2023 · 08 · 19', sw - 66, 822);
+  sc.restore();
+  sc.strokeStyle = INK; sc.lineWidth = 5.5;
+  roundRectPath(sc, 40, 198, sw - 80, 650, 24); sc.stroke();
+
+  // Heart Button (RED when accidentally liked!)
+  const hScale = liked && likePulse > 0 ? lerp(1.48, 1.0, easeOutElastic(likePulse)) : 1.0;
+  sc.save();
+  sc.translate(98, 932);
+  sc.scale(hScale, hScale);
+  drawHeart(sc, 0, -30, 42, liked ? '#FF2B55' : '#FFFFFF', liked ? '#A80F30' : INK, 7, 1);
+  sc.restore();
+
+  // Burst shockwave & mini red hearts on accidental like!
+  if (liked && likePulse > 0 && likePulse < 0.95) {
+    sc.strokeStyle = `rgba(255, 43, 85, ${1 - likePulse})`;
+    sc.lineWidth = 8;
+    sc.beginPath(); sc.arc(98, 936, 48 + likePulse * 140, 0, Math.PI * 2); sc.stroke();
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2 + 0.3;
+      const d = 55 + likePulse * 115;
+      drawHeart(sc, 98 + Math.cos(a) * d, 926 + Math.sin(a) * d, 14, '#FF2B55', '#FFFFFF', 2, 1 - likePulse);
+    }
+  }
+
+  // Comment, share, bookmark icons
+  sc.strokeStyle = INK; sc.lineWidth = 6;
+  sc.beginPath(); sc.arc(204, 934, 26, 0.25, Math.PI * 1.9); sc.lineTo(186, 958); sc.closePath(); sc.stroke();
+  sc.beginPath(); sc.moveTo(276, 912); sc.lineTo(334, 928); sc.lineTo(298, 960); sc.lineTo(296, 938); sc.closePath(); sc.stroke();
+  sc.beginPath(); sc.moveTo(sw - 102, 908); sc.lineTo(sw - 62, 908); sc.lineTo(sw - 62, 960); sc.lineTo(sw - 82, 944); sc.lineTo(sw - 102, 960); sc.closePath(); sc.stroke();
+
+  sc.fillStyle = liked ? '#D9264B' : '#1B162C';
+  sc.textAlign = 'left'; sc.font = `800 28px ${FONT_UI}`;
+  sc.fillText(liked ? '49 suka' : '48 suka', 56, 1018);
+  sc.fillStyle = '#1B162C'; sc.font = `700 26px ${FONT_UI}`;
+  sc.fillText('resbob_aja ', 56, 1058);
+  sc.fillStyle = '#534D6E'; sc.font = `500 26px ${FONT_UI}`;
+  sc.fillText('throwback jaman SMA wkwk', 206, 1058);
+}
+
+// ===== PART 3 — KETAHUAN (SCENES 1-5: 0-30s) =====
+
+// SCENE 1 (0-5s): Lanjutan freeze 02.13: jempol kepleset, hati jadi merah, kamera sentak!
+function renderScene1(c, localT) {
+  drawBlurredBedroomBackdrop(c, localT, false);
+
+  const slipT = 1.45; // Thumb slips onto heart at 1.45s!
+  const slipped = localT >= slipT;
+  const afterSlip = Math.max(0, localT - slipT);
+
+  // Camera jolt ("kamera sentak") right at slipT!
+  let shakeX = 0, shakeY = 0, joltZoom = 1.0;
+  if (slipped && afterSlip < 0.75) {
+    const decay = Math.exp(-afterSlip * 6.5);
+    shakeX = Math.sin(afterSlip * 72) * 34 * decay;
+    shakeY = Math.cos(afterSlip * 64) * 26 * decay;
+    joltZoom = 1.0 + 0.14 * easeOutBack(clamp(afterSlip / 0.18, 0, 1));
+  } else if (slipped) {
+    joltZoom = lerp(1.14, 1.22, clamp((afterSlip - 0.75) / 2.8, 0, 1));
+  } else {
+    joltZoom = lerp(1.06, 1.09, localT / slipT);
+  }
+
+  c.save();
+  c.translate(W / 2 + shakeX, H * 0.54 + shakeY);
+  c.scale(joltZoom, joltZoom);
+  c.translate(-W / 2, -H * 0.54);
+
+  drawPhoneFrame(c, 130, 210, 820, 1255, '02:13', (sc, sw, sh) => {
+    drawResbobPostScreen(sc, sw, sh, slipped, clamp(afterSlip / 0.65, 0, 1));
+  }, { lowBattery: true, glossPos: 0.45 });
+
+  // Thumb freezes 2mm from heart (0..1.25s), then SLIPS directly onto heart (1.25..1.45s)!
+  const slipMove = easeInCubic(invLerp(1.18, slipT, localT));
+  const tremble = !slipped ? Math.sin(localT * 52) * 3.8 : 0;
+  const tx = lerp(286, 250, slipMove);
+  const ty = lerp(1192, 1170, slipMove);
+  drawCartoonHandThumb(c, tx, ty, {
+    angle: -0.66,
+    scale: 0.94,
+    pressing: (slipped && afterSlip < 0.25) ? 1 : 0,
+    shakeX: tremble,
+    shakeY: tremble * 0.6,
+  });
+
+  drawSweatDrop(c, tx + 96, ty - 52, 1.35, 1);
+  c.restore();
+
+  // Impact speed lines & bright red-white shock flash right on accidental like!
+  if (slipped) {
+    const lineA = clamp(1 - afterSlip / 2.2, 0.22, 0.65);
+    c.save();
+    c.translate(252, 1170);
+    for (let i = 0; i < 24; i++) {
+      const ang = (i / 24) * Math.PI * 2;
+      c.strokeStyle = `rgba(255, 70, 110, ${lineA * 0.55})`;
+      c.lineWidth = 5;
+      c.beginPath();
+      c.moveTo(Math.cos(ang) * 230, Math.sin(ang) * 230);
+      c.lineTo(Math.cos(ang) * 1450, Math.sin(ang) * 1450);
+      c.stroke();
+    }
+    c.restore();
+
+    if (afterSlip < 0.18) {
+      c.fillStyle = `rgba(255, 120, 145, ${(1 - afterSlip / 0.18) * 0.55})`;
+      c.fillRect(0, 0, W, H);
+    }
+  }
+
+  // Prominent glowing red clock pill "02.13"
+  c.save();
+  c.translate(W / 2, 126);
+  c.shadowColor = 'rgba(255, 65, 100, 0.80)'; c.shadowBlur = 32;
+  c.fillStyle = '#FF4769'; c.strokeStyle = INK; c.lineWidth = 6.5;
+  roundRectPath(c, -162, -42, 324, 84, 42); c.fill(); c.stroke();
+  c.shadowColor = 'transparent';
+  c.strokeStyle = '#FFFFFF'; c.lineWidth = 4.5; c.lineCap = 'round';
+  c.beginPath(); c.arc(-92, 0, 21, 0, Math.PI * 2); c.stroke();
+  c.beginPath(); c.moveTo(-92, 0); c.lineTo(-92, -12); c.moveTo(-92, 0); c.lineTo(-82, 5); c.stroke();
+  c.fillStyle = '#FFFFFF'; c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.font = `800 48px ${FONT_UI}`;
+  c.fillText('02.13', 28, 2);
+  c.restore();
+}
+
+// SCENE 2 (5-10s): Close-up Nara panik, keringat, kamera goyang, tap "unlike" berkali-kali!
+function renderScene2(c, localT) {
+  // Frantic shaking camera!
+  const shakeX = Math.sin(localT * 46) * 14 + Math.cos(localT * 31) * 8;
+  const shakeY = Math.cos(localT * 52) * 11;
+
+  c.save();
+  c.translate(shakeX, shakeY);
+  draw3DNightBedroom(c, 5 + localT, { includeBed: true, morning: false });
+
+  // Panic crimson-indigo vignette pulsing
+  const pv = c.createRadialGradient(W / 2, H * 0.45, 220, W / 2, H * 0.45, 1050);
+  pv.addColorStop(0, 'rgba(0,0,0,0)');
+  pv.addColorStop(1, `rgba(180, 20, 65, ${0.32 + 0.14 * Math.sin(localT * 16)})`);
+  c.fillStyle = pv;
+  c.fillRect(-40, -40, W + 80, H + 80);
+
+  // Close-up of Nara panicking in bed!
+  drawNara(c, W / 2, 875 + Math.sin(localT * 28) * 6, 2.55, {
+    lookX: Math.sin(localT * 14) * 0.15,
+    lookY: 0.35,
+    eyeMode: 'panic',
+    browMode: 'panic',
+    mouth: 'panic',
+    blush: 0.40,
+    gloom: 0.85,
+    showBody: true,
+    shirtMode: 'pajama',
+    nightGlow: 1.0,
+    headTilt: Math.sin(localT * 18) * 0.04,
+    hairSway: Math.sin(localT * 22) * 1.1,
+    time: 5 + localT,
+  });
+
+  // Flying frantic sweat drops around Nara's temples!
+  for (let i = 0; i < 5; i++) {
+    const cyc = (localT * 1.9 + i * 0.37) % 1.0;
+    const side = i % 2 === 0 ? -1 : 1;
+    const sx = W / 2 + side * (250 + cyc * 140);
+    const sy = 640 + (i * 35) - Math.sin(cyc * Math.PI) * 85 + cyc * 90;
+    drawSweatDrop(c, sx, sy, 1.1 + (i % 2) * 0.25, 1 - cyc, side * 0.55);
+  }
+  c.restore();
+
+  // Foreground Picture-in-Picture / Lower Zoom Focus: Rapidly tapping UNLIKE 5 times!
+  const tapTimes = [0.65, 1.35, 2.05, 2.75, 3.45];
+  let tapCount = 0;
+  let tapAnim = 0;
+  for (const tt of tapTimes) {
+    if (localT >= tt) tapCount++;
+    if (localT >= tt && localT < tt + 0.28) {
+      tapAnim = 1 - (localT - tt) / 0.28;
+    }
+  }
+  // Starts liked (red), rapid panic toggles: red -> white -> red -> white -> white (final unlike!)
+  const isLiked = (tapCount === 0 || tapCount === 2);
+
+  c.save();
+  // Floating rounded action card showing the frantic heart button tap!
+  const cardX = W / 2 - 280, cardY = 1230, cardW = 560, cardH = 260;
+  c.fillStyle = 'rgba(14, 8, 30, 0.58)';
+  roundRectPath(c, cardX + 10, cardY + 14, cardW, cardH, 40); c.fill();
+  c.fillStyle = '#FAF9FE'; c.strokeStyle = INK; c.lineWidth = 8;
+  roundRectPath(c, cardX, cardY, cardW, cardH, 40); c.fill(); c.stroke();
+
+  // Heart button inside action card
+  const hx = cardX + 140, hy = cardY + 130;
+  const hScale = 1.0 + tapAnim * 0.24;
+  c.save();
+  c.translate(hx, hy);
+  c.scale(hScale, hScale);
+  drawHeart(c, 0, -42, 58, isLiked ? '#FF2B55' : '#FFFFFF', isLiked ? '#A80F30' : INK, 8, 1);
+  c.restore();
+
+  if (tapAnim > 0.05) {
+    c.strokeStyle = `rgba(255, 65, 105, ${tapAnim})`;
+    c.lineWidth = 7;
+    c.beginPath(); c.arc(hx, hy, 56 + (1 - tapAnim) * 90, 0, Math.PI * 2); c.stroke();
+  }
+
+  // Dynamic frantic status label beside heart
+  c.textAlign = 'left'; c.textBaseline = 'middle';
+  c.fillStyle = isLiked ? '#D9264B' : '#261838';
+  c.font = `800 40px ${FONT_UI}`;
+  c.fillText(isLiked ? '49 suka' : '48 suka', cardX + 240, cardY + 95);
+  c.fillStyle = '#FF4769';
+  c.font = `700 30px ${FONT_DISPLAY}`;
+  c.fillText(tapCount > 0 ? `UNLIKE! x${tapCount}` : 'KEPENCET!!', cardX + 240, cardY + 152);
+
+  // Rapidly tapping thumb!
+  drawCartoonHandThumb(c, hx + 48, hy + 28 - tapAnim * 20, {
+    angle: -0.58,
+    scale: 0.78,
+    pressing: tapAnim,
+  });
+  c.restore();
+}
+
+// SCENE 3 (10-15s): Layar kunci jam 02.14, notif resbob_aja ke Palduy:
+// "Dul, ada yg like foto lu taun 2023, siapa nih?"
+function renderScene3(c, localT) {
+  const p = clamp(localT / 5.0, 0, 1);
+  drawBlurredBedroomBackdrop(c, 10 + localT, false);
+
+  const notifT = 0.65;
+  const notifP = easeOutBack(clamp((localT - notifT) / 0.42, 0, 1));
+  const vib = (localT >= notifT && localT < notifT + 0.35) ? Math.sin((localT - notifT) * 78) * 10 : 0;
+
+  // Slow ominous push-in toward the notification banner!
+  const zoom = lerp(1.0, 1.15, easeInOutCubic(invLerp(1.3, 4.8, localT)));
+  const panY = lerp(0, 70, easeInOutCubic(invLerp(1.3, 4.8, localT)));
+
+  c.save();
+  c.translate(W / 2 + vib, H * 0.42 + panY);
+  c.scale(zoom, zoom);
+  c.translate(-W / 2, -H * 0.42);
+
+  drawPhoneFrame(c, 130, 175, 820, 1340, '02:14', (sc, sw, sh) => {
+    // Moody Lock-Screen Night Wallpaper (Palduy's phone!)
+    const lg = sc.createLinearGradient(0, 0, sw, sh);
+    lg.addColorStop(0, '#0F1B38');
+    lg.addColorStop(0.45, '#1A2D57');
+    lg.addColorStop(1, '#091024');
+    sc.fillStyle = lg;
+    sc.fillRect(0, 0, sw, sh);
+
+    // Subtle glowing orb on lock screen wallpaper
+    const orb = sc.createRadialGradient(sw * 0.5, sh * 0.35, 30, sw * 0.5, sh * 0.35, 420);
+    orb.addColorStop(0, 'rgba(95, 165, 255, 0.28)');
+    orb.addColorStop(1, 'rgba(95, 165, 255, 0)');
+    sc.fillStyle = orb;
+    sc.fillRect(0, 0, sw, sh);
+
+    // Padlock icon
+    sc.strokeStyle = 'rgba(255,255,255,0.8)'; sc.lineWidth = 4;
+    roundRectPath(sc, sw / 2 - 14, 118, 28, 22, 5); sc.stroke();
+    sc.beginPath(); sc.arc(sw / 2, 118, 9, Math.PI, 0); sc.stroke();
+
+    // Big crisp Lock Screen Clock "02:14"
+    sc.fillStyle = '#FFFFFF';
+    sc.textAlign = 'center';
+    sc.textBaseline = 'middle';
+    sc.font = `800 144px ${FONT_UI}`;
+    sc.fillText('02:14', sw / 2, 245);
+
+    sc.fillStyle = 'rgba(215, 232, 255, 0.85)';
+    sc.font = `600 32px ${FONT_UI}`;
+    sc.fillText('HP Palduy  ·  Minggu, 26 Des', sw / 2, 338);
+
+    // Push Notification Banner sliding down from resbob_aja!
+    if (localT >= notifT) {
+      sc.save();
+      const ny = lerp(320, 445, clamp(notifP, 0, 1.06));
+      sc.globalAlpha = clamp(notifP, 0, 1);
+
+      // Frosted glass card
+      sc.fillStyle = 'rgba(255, 255, 255, 0.96)';
+      sc.shadowColor = 'rgba(0, 8, 28, 0.52)';
+      sc.shadowBlur = 32;
+      sc.shadowOffsetY = 12;
+      roundRectPath(sc, 32, ny, sw - 64, 246, 36);
+      sc.fill();
+      sc.shadowColor = 'transparent';
+
+      // Resbob Avatar
+      sc.save();
+      sc.beginPath(); sc.arc(102, ny + 86, 42, 0, Math.PI * 2); sc.fillStyle = '#FFE8B6'; sc.fill(); sc.clip();
+      drawChibiAvatar(sc, 102, ny + 93, 0.36, { hairColor: '#6B4226', shirtColor: '#56B38B', smile: 'grin' });
+      sc.restore();
+      sc.strokeStyle = INK; sc.lineWidth = 4;
+      sc.beginPath(); sc.arc(102, ny + 86, 42, 0, Math.PI * 2); sc.stroke();
+
+      // Sender + timestamp
+      sc.fillStyle = '#18142C';
+      sc.textAlign = 'left';
+      sc.textBaseline = 'middle';
+      sc.font = `800 34px ${FONT_UI}`;
+      sc.fillText('resbob_aja', 164, ny + 68);
+      sc.fillStyle = '#75708F';
+      sc.textAlign = 'right';
+      sc.font = `600 24px ${FONT_UI}`;
+      sc.fillText('baru saja', sw - 64, ny + 68);
+
+      // Exact storyboard message!
+      sc.fillStyle = '#241F3A';
+      sc.textAlign = 'left';
+      sc.font = `700 31px ${FONT_UI}`;
+      sc.fillText('Dul, ada yg like foto lu taun', 164, ny + 126);
+      sc.fillStyle = '#D9264B';
+      sc.font = `800 33px ${FONT_UI}`;
+      sc.fillText('2023, siapa nih?', 164, ny + 174);
+      sc.restore();
+    }
+
+    // Bottom lock screen flashlight/camera circles + swipe bar
+    sc.fillStyle = 'rgba(255,255,255,0.16)';
+    sc.beginPath(); sc.arc(104, sh - 108, 34, 0, Math.PI * 2); sc.arc(sw - 104, sh - 108, 34, 0, Math.PI * 2); sc.fill();
+    sc.fillStyle = 'rgba(255,255,255,0.65)';
+    roundRectPath(sc, sw / 2 - 120, sh - 34, 240, 10, 5); sc.fill();
+  }, { lightStatusBar: true, glossPos: p * 0.6 });
+  c.restore();
+}
+
+// SCENE 4 (15-22s): Jam 07.02. Nara cari namanya di following palduy.pratama:
+// "Pengguna tidak ditemukan", hati retak!
+function renderScene4(c, localT) {
+  const p = clamp(localT / 7.0, 0, 1);
+  drawBlurredBedroomBackdrop(c, 15 + localT, true); // pale morning bedroom bokeh!
+
+  const typedFull = 'palduy.pratama';
+  const charCount = Math.floor(clamp((localT - 0.35) / 0.11, 0, typedFull.length));
+  const typedText = typedFull.slice(0, charCount);
+  const searched = localT >= 2.25;
+  const crackStart = 3.55;
+  const crackP = clamp((localT - crackStart) / 0.55, 0, 1);
+  const splitP = clamp((localT - (crackStart + 0.50)) / 1.15, 0, 1);
+
+  // Subtle jolt when heart cracks!
+  const jolt = (localT >= crackStart && localT < crackStart + 0.35)
+    ? Math.sin((localT - crackStart) * 58) * 14 * (1 - (localT - crackStart) / 0.35) : 0;
+
+  const zoom = lerp(1.0, 1.07, easeInOutCubic(p));
+  c.save();
+  c.translate(W / 2 + jolt, H * 0.47);
+  c.scale(zoom, zoom);
+  c.translate(-W / 2, -H * 0.47);
+
+  drawPhoneFrame(c, 130, 195, 820, 1280, '07:02', (sc, sw, sh) => {
+    sc.fillStyle = '#F7F8FC';
+    sc.fillRect(0, 0, sw, sh);
+
+    // Top nav + Search input
+    sc.strokeStyle = '#1E1833'; sc.lineWidth = 4.5; sc.lineCap = 'round';
+    sc.beginPath(); sc.moveTo(46, 90); sc.lineTo(32, 102); sc.lineTo(46, 114); sc.stroke();
+
+    sc.fillStyle = '#EAEBF4';
+    roundRectPath(sc, 70, 68, sw - 106, 68, 22); sc.fill();
+    // Vector magnifier
+    sc.strokeStyle = '#75708F'; sc.lineWidth = 3.5;
+    sc.beginPath(); sc.arc(106, 100, 10, 0, Math.PI * 2); sc.moveTo(114, 108); sc.lineTo(122, 116); sc.stroke();
+
+    sc.fillStyle = '#1E1833'; sc.textAlign = 'left'; sc.textBaseline = 'middle';
+    sc.font = `700 29px ${FONT_UI}`;
+    const cur = (!searched && Math.floor(localT * 4) % 2 === 0) ? '|' : '';
+    sc.fillText(typedText + cur, 138, 104);
+
+    if (!searched) {
+      // Brief searching spinner right before result
+      if (localT > 1.85) {
+        sc.save();
+        sc.translate(sw / 2, 460);
+        sc.rotate(localT * 10);
+        sc.strokeStyle = '#7B749C'; sc.lineWidth = 7; sc.lineCap = 'round';
+        sc.beginPath(); sc.arc(0, 0, 34, 0, Math.PI * 1.4); sc.stroke();
+        sc.restore();
+      } else {
+        sc.fillStyle = '#8A85A6'; sc.textAlign = 'center'; sc.font = `600 28px ${FONT_UI}`;
+        sc.fillText('Mencari di daftar mengikuti...', sw / 2, 300);
+      }
+    } else {
+      // Blocked / Empty Profile State: "Pengguna tidak ditemukan"
+      const rp = easeOutCubic(clamp((localT - 2.25) / 0.35, 0, 1));
+      sc.save();
+      sc.globalAlpha = rp;
+
+      // Empty grey silhouette avatar with slash
+      sc.fillStyle = '#E1E2EC';
+      sc.beginPath(); sc.arc(sw / 2, 340, 88, 0, Math.PI * 2); sc.fill();
+      sc.fillStyle = '#B8B9CC';
+      sc.beginPath(); sc.arc(sw / 2, 318, 30, 0, Math.PI * 2); sc.fill();
+      sc.beginPath(); sc.arc(sw / 2, 398, 52, Math.PI, 0); sc.fill();
+      // Diagonal block slash
+      sc.strokeStyle = '#8F8FA8'; sc.lineWidth = 10; sc.lineCap = 'round';
+      sc.beginPath(); sc.moveTo(sw / 2 - 58, 282); sc.lineTo(sw / 2 + 58, 398); sc.stroke();
+
+      sc.fillStyle = '#1D1833';
+      sc.textAlign = 'center';
+      sc.font = `800 40px ${FONT_UI}`;
+      sc.fillText('Pengguna tidak ditemukan', sw / 2, 495);
+
+      sc.fillStyle = '#787394';
+      sc.font = `500 26px ${FONT_UI}`;
+      sc.fillText('palduy.pratama tidak tersedia', sw / 2, 548);
+      sc.fillText('atau telah membatasi akses akun.', sw / 2, 586);
+
+      // Faded empty stats bar
+      for (const [sx, lbl] of [[180, 'Post'], [sw / 2, 'Pengikut'], [sw - 180, 'Mengikuti']]) {
+        sc.fillStyle = '#B8B6C9';
+        sc.font = `800 34px ${FONT_UI}`; sc.fillText('—', sx, 685);
+        sc.font = `500 23px ${FONT_UI}`; sc.fillText(lbl, sx, 725);
+      }
+      sc.restore();
+    }
+  }, { glossPos: 0.25 + p * 0.4 });
+
+  // Floating 2D Heart CRACKING & SPLITTING right over the lower phone area!
+  if (localT >= 2.85) {
+    const hAppear = easeOutBack(clamp((localT - 2.85) / 0.35, 0, 1));
+    c.save();
+    c.translate(W / 2, 1135);
+    c.scale(hAppear, hAppear);
+    drawCrackedHeart(c, 0, -68, 92, crackP, splitP);
+    c.restore();
+  }
+  c.restore();
+
+  // Morning clock pill "07.02" at top
+  c.save();
+  c.translate(W / 2, 122);
+  c.fillStyle = '#5C7AA8'; c.strokeStyle = INK; c.lineWidth = 6;
+  roundRectPath(c, -150, -40, 300, 80, 40); c.fill(); c.stroke();
+  c.strokeStyle = '#FFFFFF'; c.lineWidth = 4.2; c.lineCap = 'round';
+  c.beginPath(); c.arc(-84, 0, 19, 0, Math.PI * 2); c.stroke();
+  c.beginPath(); c.moveTo(-84, 0); c.lineTo(-84, -11); c.moveTo(-84, 0); c.lineTo(-74, 4); c.stroke();
+  c.fillStyle = '#FFFFFF'; c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.font = `800 45px ${FONT_UI}`;
+  c.fillText('07.02', 26, 2);
+  c.restore();
+}
+
+// Offscreen buffer for Scene 5 fast single-pass desaturation (avoids per-path filter overhead!)
+const s5Canvas = document.createElement('canvas');
+s5Canvas.width = W; s5Canvas.height = H;
+const s5Ctx = s5Canvas.getContext('2d');
+
+// SCENE 5 (22-30s): Kelas, warna pudar. Nara murung, Palduy lewat tanpa nengok!
+function renderScene5(c, localT) {
+  const p = clamp(localT / 8.0, 0, 1);
+
+  // Draw crisp classroom + characters onto s5Ctx WITHOUT active filter (fast!)
+  s5Ctx.clearRect(0, 0, W, H);
+  drawClassroomBG(s5Ctx, {
+    zoom: lerp(1.04, 1.12, easeInOutCubic(p)),
+    parallaxY: lerp(0, -14, p),
+    showBackStudents: true,
+    overcast: true,
+    time: 22 + localT,
+  });
+
+  // Palduy walking past in the aisle (right -> left) WITHOUT looking at Nara!
+  const walkP = invLerp(1.8, 6.2, localT);
+  if (localT >= 1.7 && localT <= 6.4) {
+    const px = lerp(1210, -190, walkP);
+    const stepBob = Math.abs(Math.sin(localT * 6.8)) * 16;
+    drawPalduy(s5Ctx, px, 1088 - stepBob, 1.12, {
+      lookX: -0.92,
+      lookY: 0,
+      blush: 0,
+      mouth: 'neutral',
+      headTilt: -0.02,
+      hairSway: 0.6,
+    });
+  }
+
+  // Foreground Nara slumped & gloomy at KELOMPOK 7 desk (alone!)
+  const camZoom = lerp(1.0, 1.08, easeInOutCubic(p));
+  s5Ctx.save();
+  s5Ctx.translate(W / 2, H * 0.68);
+  s5Ctx.scale(camZoom, camZoom);
+  s5Ctx.translate(-W / 2, -H * 0.68);
+
+  const trackLook = lerp(0.75, -0.75, easeInOutCubic(walkP));
+  drawNara(s5Ctx, 375, 1215 + Math.sin(localT * 1.8) * 3, 1.10, {
+    lookX: localT < 1.8 ? 0.1 : trackLook,
+    lookY: 0.25,
+    eyeMode: 'sad',
+    browMode: 'sad',
+    mouth: 'sad',
+    blush: 0.08,
+    gloom: 0.78,
+    headTilt: -0.07,
+    time: 22 + localT,
+  });
+
+  drawPerspectiveDesk(s5Ctx, 1345, 140, 1.0, 'KELOMPOK 7', { showProps: true });
+  s5Ctx.restore();
+
+  // Apply desaturation filter ONCE on the composited frame (100x faster!)
+  c.save();
+  c.filter = 'saturate(0.30) contrast(0.95) brightness(0.92)';
+  c.drawImage(s5Canvas, 0, 0);
+  c.restore();
+
+  // Cool melancholic slate vignette over faded classroom
+  const mv = c.createRadialGradient(W / 2, H * 0.55, 220, W / 2, H * 0.55, 1100);
+  mv.addColorStop(0, 'rgba(30, 42, 65, 0)');
+  mv.addColorStop(1, 'rgba(18, 24, 42, 0.48)');
+  c.fillStyle = mv;
+  c.fillRect(0, 0, W, H);
+}
+
+// ===== PART 4 — NGAKU SALAH: WHATSAPP CHAT ANIMATION (SCENES 6-9: 30-55s) =====
+
+// Typing script timeline for Scene 6 (30-36s) & Scene 7 (36-44s)
+const DRAFT_1 = 'Dul maaf soal semalem...';
+const FINAL_MSG = 'Dul, ini Nara Kelompok 7. Yang semalem kepencet like itu gua. Gua stalk kejauhan. Maaf ya, bikin lu risih.';
+
+function getScene6TypingState(localT) {
+  // 1.65..3.15s: type DRAFT_1
+  // 3.15..3.50s: pause hesitating
+  // 3.50..4.45s: delete DRAFT_1 (BKSP key lit!)
+  // 4.55..6.00s: type first part of FINAL_MSG ("Dul, ini Nara Kelompok 7. ")
+  if (localT < 1.65) return { text: '', key: null };
+  if (localT < 3.15) {
+    const n = Math.floor(clamp((localT - 1.65) / 0.062, 0, DRAFT_1.length));
+    const ch = n > 0 ? DRAFT_1[n - 1] : null;
+    return { text: DRAFT_1.slice(0, n), key: ch };
+  }
+  if (localT < 3.50) return { text: DRAFT_1, key: null };
+  if (localT < 4.45) {
+    const delN = Math.floor(clamp((localT - 3.50) / 0.04, 0, DRAFT_1.length));
+    const rem = Math.max(0, DRAFT_1.length - delN);
+    return { text: DRAFT_1.slice(0, rem), key: rem > 0 ? 'BKSP' : null };
+  }
+  if (localT < 4.60) return { text: '', key: null };
+  const n2 = Math.floor(clamp((localT - 4.60) / 0.052, 0, 28));
+  const ch2 = n2 > 0 ? FINAL_MSG[n2 - 1] : null;
+  return { text: FINAL_MSG.slice(0, n2), key: ch2 };
+}
+
+// SCENE 6 (30-36s): Malam. Optional untouched logo-wa.png -> notif turun -> tap -> zoom chat -> ketik, hapus, ketik lagi!
+function renderScene6(c, localT) {
+  // Optional 1-second untouched logo-wa.png intro ONLY if user attached assets/logo-wa.png
+  if (waLogoLoaded && localT < 1.0) {
+    c.fillStyle = '#0D1815';
+    c.fillRect(0, 0, W, H);
+    const s = lerp(0.82, 1.0, easeOutBack(clamp(localT / 0.35, 0, 1)));
+    const a = localT > 0.8 ? clamp((1.0 - localT) / 0.2, 0, 1) : 1;
+    c.save();
+    c.globalAlpha = a;
+    c.translate(W / 2, H / 2);
+    c.scale(s, s);
+    const iw = Math.min(340, waLogoImg.naturalWidth || 300);
+    const ih = iw * ((waLogoImg.naturalHeight || 300) / (waLogoImg.naturalWidth || 300));
+    c.drawImage(waLogoImg, -iw / 2, -ih / 2, iw, ih);
+    c.restore();
+    return;
+  }
+
+  // Entry transition (0.0..1.65s): Night bedroom + notif drops from top -> thumb taps -> WA chat zooms up!
+  if (localT < 1.65) {
+    draw3DNightBedroom(c, 30 + localT, { includeBed: true, morning: false });
+    drawNara(c, W / 2, 1080, 1.75, {
+      lookX: 0, lookY: 0.35, eyeMode: 'nervous', browMode: 'nervous', mouth: 'nervous',
+      blush: 0.35, showBody: false, showBackHairLong: false, nightGlow: 0.9, time: 30 + localT,
+    });
+
+    const dropP = easeOutBack(clamp(localT / 0.45, 0, 1));
+    const tapT = 0.85;
+    const tapped = localT >= tapT;
+    const zoomP = easeInOutCubic(invLerp(0.95, 1.65, localT));
+
+    // Notification banner dropping from top
+    const ny = lerp(-160, 190, clamp(dropP, 0, 1.06));
+    c.save();
+    c.translate(W / 2, ny);
+    const bScale = tapped && localT < 1.05 ? 0.95 : 1.0;
+    c.scale(bScale, bScale);
+    c.fillStyle = 'rgba(255,255,255,0.97)';
+    c.shadowColor = 'rgba(0,0,0,0.45)'; c.shadowBlur = 30; c.shadowOffsetY = 10;
+    roundRectPath(c, -410, -76, 820, 152, 34); c.fill();
+    c.shadowColor = 'transparent';
+
+    // Green chat dot accent + Palduy avatar
+    c.save();
+    c.beginPath(); c.arc(-330, 0, 44, 0, Math.PI * 2); c.fillStyle = '#D9EEFF'; c.fill(); c.clip();
+    drawPalduy(c, -330, 8, 0.36, { showBody: true });
+    c.restore();
+    c.strokeStyle = '#0B6B5F'; c.lineWidth = 4.5;
+    c.beginPath(); c.arc(-330, 0, 44, 0, Math.PI * 2); c.stroke();
+
+    c.fillStyle = '#075E54'; c.textAlign = 'left'; c.textBaseline = 'middle';
+    c.font = `800 34px ${FONT_UI}`;
+    c.fillText('Palduy (Kelompok 7)', -264, -20);
+    c.fillStyle = '#53605B'; c.font = `600 26px ${FONT_UI}`;
+    c.fillText('Ketuk untuk membuka chat...', -264, 24);
+    c.restore();
+
+    // Thumb tapping the notification banner
+    const mp = easeOutCubic(invLerp(0.35, tapT, localT));
+    drawCartoonHandThumb(c, lerp(890, 610, mp), lerp(680, ny + 30, mp), {
+      angle: -0.52, scale: 0.9, pressing: tapped && localT < 1.05 ? 1 : 0,
+    });
+
+    // Zoom-in expanding WhatsApp screen emerging from tapped notif!
+    if (zoomP > 0.01) {
+      c.save();
+      c.globalAlpha = zoomP;
+      c.translate(W / 2, lerp(ny, H * 0.47, zoomP));
+      c.scale(lerp(0.28, 1.0, zoomP), lerp(0.28, 1.0, zoomP));
+      c.translate(-W / 2, -H * 0.47);
+      drawPhoneFrame(c, 110, 125, 860, 1345, '21:30', (sc, sw, sh) => {
+        drawWhatsAppScreen(sc, sw, sh, {
+          headerStatus: 'terakhir dilihat 21.14',
+          messages: [],
+          inputText: '',
+          showKeyboard: true,
+          t: 30 + localT,
+        });
+      }, { lightStatusBar: true });
+      c.restore();
+    }
+    return;
+  }
+
+  // Main Scene 6 typing / deleting / retyping inside WhatsApp chat!
+  drawBlurredBedroomBackdrop(c, 30 + localT, false);
+  const st = getScene6TypingState(localT);
+  const cursorOn = Math.floor(localT * 4) % 2 === 0;
+
+  drawPhoneFrame(c, 110, 125, 860, 1345, '21:30', (sc, sw, sh) => {
+    drawWhatsAppScreen(sc, sw, sh, {
+      headerStatus: localT > 4.2 ? 'online' : 'terakhir dilihat 21.14',
+      messages: [],
+      inputText: st.text,
+      cursorOn,
+      showKeyboard: true,
+      activeKey: st.key,
+      t: 30 + localT,
+    });
+  }, { lightStatusBar: true, glossPos: 0.25 + (localT / 6) * 0.35 });
+}
+
+// SCENE 7 (36-44s): Finish typing -> tap Send (bounce + bubble swoosh pop!) -> status steps every 0.5s!
+function renderScene7(c, localT) {
+  drawBlurredBedroomBackdrop(c, 36 + localT, false);
+
+  const sendT = 1.40; // Send at 37.40s!
+  const sent = localT >= sendT;
+  const afterSend = Math.max(0, localT - sendT);
+
+  // Typing tail of FINAL_MSG before sendT
+  let inputText = '';
+  let activeKey = null;
+  if (!sent) {
+    const n = Math.floor(lerp(28, FINAL_MSG.length, clamp(localT / (sendT - 0.12), 0, 1)));
+    inputText = FINAL_MSG.slice(0, n);
+    activeKey = n < FINAL_MSG.length ? FINAL_MSG[n] : 'ENTER';
+  }
+
+  // Exact 0.5s status progression into Scene 8 blue check!
+  // 37.4..42.5s (localT 1.4..6.5): clock spinning
+  // 42.5..43.0s (localT 6.5..7.0): clock spinning (highlighted as zoom starts)
+  // 43.0..43.5s (localT 7.0..7.5): single grey check ✓
+  // 43.5..44.0s (localT 7.5..8.0): double grey check ✓✓
+  // 44.0s (Scene 8 start): double BLUE check ✓✓!
+  let msgStatus = 'clock';
+  if (localT >= 7.50) msgStatus = 'check2_grey';
+  else if (localT >= 7.00) msgStatus = 'check1';
+  else msgStatus = 'clock';
+
+  // Camera slowly zooms in toward the bottom-right status ticks at end of Scene 7 (localT 5.5..8.0s)!
+  const tickZoomP = easeInOutCubic(invLerp(5.6, 8.0, localT));
+  const zoom = lerp(1.0, 1.52, tickZoomP);
+  const focusX = lerp(W / 2, 825, tickZoomP);
+  const focusY = lerp(H * 0.47, 650, tickZoomP);
+
+  c.save();
+  c.translate(W / 2, H * 0.47);
+  c.scale(zoom, zoom);
+  c.translate(-focusX, -focusY);
+
+  const messages = sent ? [{
+    from: 'me',
+    text: FINAL_MSG,
+    time: '21.30',
+    status: msgStatus,
+    pop: clamp(afterSend / 0.32, 0, 1),
+    launchP: clamp(afterSend / 0.36, 0, 1),
+  }] : [];
+
+  drawPhoneFrame(c, 110, 125, 860, 1345, '21:30', (sc, sw, sh) => {
+    drawWhatsAppScreen(sc, sw, sh, {
+      headerStatus: 'online',
+      messages,
+      inputText,
+      cursorOn: Math.floor(localT * 4) % 2 === 0,
+      showKeyboard: localT < 2.35, // keyboard tucks smoothly after send so message breathes!
+      activeKey,
+      sendBounce: sent ? clamp(afterSend / 0.55, 0, 1) : 0,
+      t: 36 + localT,
+    });
+  }, { lightStatusBar: true, glossPos: 0.35 + (localT / 8) * 0.25 });
+
+  // Cartoon thumb tapping Send button right around sendT!
+  if (localT > 0.75 && localT < 2.25) {
+    const inP = easeOutCubic(invLerp(0.75, sendT, localT));
+    const outP = easeInCubic(invLerp(sendT + 0.25, 2.25, localT));
+    const tx = lerp(960, 888, inP) + outP * 140;
+    const ty = lerp(1280, 1125, inP) + outP * 220;
+    drawCartoonHandThumb(c, tx, ty, {
+      angle: -0.45,
+      scale: 0.88,
+      pressing: (sent && afterSend < 0.22) ? 1 : 0,
+    });
+  }
+  c.restore();
+}
+
+// SCENE 8 (44-49s): Centang biru -> "mengetik..." + tiga titik memantul, hening, detak jantung,
+// + SISIPKAN 1+ DETIK WAJAH NARA DEG-DEGAN SEBELUM BALASAN MUNCUL!
+function renderScene8(c, localT) {
+  // 3.40..4.85s (1.45 seconds!): Cutaway to close-up of Nara deg-degan in dark bedroom!
+  if (localT >= 3.40 && localT < 4.85) {
+    const ct = localT - 3.40;
+    draw3DNightBedroom(c, 44 + localT, { includeBed: true, morning: false });
+
+    // Heartbeat pulse synced to audio lub-dub!
+    const bt = (ct % 0.92);
+    const beat = Math.exp(-Math.pow((bt - 0.12) / 0.055, 2)) * 0.042 +
+                 Math.exp(-Math.pow((bt - 0.30) / 0.055, 2)) * 0.028;
+
+    // Subtle heartbeat pulse ring behind Nara
+    c.save();
+    c.strokeStyle = `rgba(255, 130, 185, ${clamp(beat * 14, 0.08, 0.58)})`;
+    c.lineWidth = 10;
+    c.beginPath(); c.arc(W / 2, H * 0.48, 300 + bt * 380, 0, Math.PI * 2); c.stroke();
+    c.restore();
+
+    c.save();
+    c.translate(W / 2, H * 0.50);
+    c.scale(1.0 + beat, 1.0 + beat);
+    c.translate(-W / 2, -H * 0.50);
+
+    drawNara(c, W / 2, 1135, 3.08, {
+      lookX: 0, lookY: 0.15,
+      eyeMode: 'nervous',
+      browMode: 'nervous',
+      mouth: 'nervous',
+      blush: 0.72,
+      showBody: true,
+      shirtMode: 'pajama',
+      nightGlow: 1.0,
+      headTilt: Math.sin(ct * 3) * 0.018,
+      time: 44 + localT,
+    });
+    drawSweatDrop(c, 815, 835 + Math.sin(ct * 8) * 6, 1.4, 0.95);
+    c.restore();
+
+    // Soft dramatic vignette
+    const vg = c.createRadialGradient(W / 2, H * 0.48, 240, W / 2, H * 0.48, 1020);
+    vg.addColorStop(0, 'rgba(0,0,0,0)');
+    vg.addColorStop(1, 'rgba(10, 6, 26, 0.55)');
+    c.fillStyle = vg; c.fillRect(0, 0, W, H);
+    return;
+  }
+
+  // Chat view (0.0..3.40s & 4.85..5.0s):
+  // 0.0..1.35s: Zoomed tightly on DOUBLE BLUE CHECKS!
+  // 1.35..3.40s: Smooth pan/pull back to show header "mengetik..." + bouncing 3 dots bubble!
+  drawBlurredBedroomBackdrop(c, 44 + localT, false);
+
+  const isTypingNow = localT >= 1.25;
+  const pullP = localT >= 4.85 ? 1.0 : easeInOutCubic(invLerp(1.15, 2.55, localT));
+
+  // Subtle heartbeat pulse zoom during "mengetik..."
+  const hb = isTypingNow ? Math.exp(-Math.pow(((localT - 1.3) % 0.95 - 0.15) / 0.06, 2)) * 0.025 : 0;
+
+  const zoom = lerp(1.56, 1.06, pullP) + hb;
+  const focusX = lerp(825, W / 2, pullP);
+  const focusY = lerp(650, H * 0.46, pullP);
+
+  c.save();
+  c.translate(W / 2, H * 0.46);
+  c.scale(zoom, zoom);
+  c.translate(-focusX, -focusY);
+
+  drawPhoneFrame(c, 110, 125, 860, 1345, '21:31', (sc, sw, sh) => {
+    drawWhatsAppScreen(sc, sw, sh, {
+      headerStatus: isTypingNow ? 'mengetik...' : 'online',
+      messages: [{
+        from: 'me',
+        text: FINAL_MSG,
+        time: '21.30',
+        status: 'check2_blue',
+        pop: 1,
+        launchP: 1,
+      }],
+      showTypingBubble: isTypingNow,
+      inputText: '',
+      showKeyboard: false,
+      t: 44 + localT,
+    });
+  }, { lightStatusBar: true, glossPos: 0.55 });
+  c.restore();
+}
+
+// ===== PACAR PALDUY (ANAK KEDOKTERAN — SAME 2D CEL-SHADED CHIBI STYLE!) =====
+function drawPacarKedokteran(c, x, y, scale, opts = {}) {
+  const {
+    lookX = -0.35,
+    lookY = 0,
+    blush = 0.42,
+    headTilt = 0.03,
+    hairSway = 0,
+    warmRim = 0.7,
+    holdBook = true,
+  } = opts;
+
+  c.save();
+  c.translate(x, y);
+  c.scale(scale, scale);
+  const lw = 6.5;
+
+  // Back wavy warm chestnut-brown hair
+  c.save();
+  c.rotate(headTilt * 0.3 + hairSway * 0.03);
+  const bhg = c.createLinearGradient(0, -100, 0, 185);
+  bhg.addColorStop(0, '#784A32');
+  bhg.addColorStop(0.55, '#5C3522');
+  bhg.addColorStop(1, '#402214');
+  c.fillStyle = bhg;
+  c.strokeStyle = INK;
+  c.lineWidth = lw;
+  c.lineJoin = 'round';
+  c.beginPath();
+  c.moveTo(-110, -40);
+  c.bezierCurveTo(-132, 30, -124, 118, -98, 162);
+  c.quadraticCurveTo(-45, 182, 0, 174);
+  c.quadraticCurveTo(45, 182, 98, 162);
+  c.bezierCurveTo(124, 118, 132, 30, 110, -40);
+  c.closePath();
+  c.fill(); c.stroke();
+  c.restore();
+
+  // Body: Crisp White Kedokteran Lab Coat (Jas Putih Kedokteran) over Maroon Inner Blouse!
+  c.save();
+  c.translate(0, 74);
+
+  // Maroon inner blouse V-neck
+  c.fillStyle = '#8F2D48';
+  c.strokeStyle = INK;
+  c.lineWidth = lw;
+  c.beginPath();
+  c.moveTo(-92, 145);
+  c.quadraticCurveTo(-96, 22, -46, 8);
+  c.lineTo(46, 8);
+  c.quadraticCurveTo(96, 22, 92, 145);
+  c.closePath();
+  c.fill(); c.stroke();
+
+  // White Doctor/Kedokteran Coat panels (left & right lapels)
+  const cg = c.createLinearGradient(-92, 8, 92, 145);
+  cg.addColorStop(0, '#FFFFFF');
+  cg.addColorStop(0.75, '#F5F7FC');
+  cg.addColorStop(1, '#E2E7F2');
+  c.fillStyle = cg;
+  // Left coat half
+  c.beginPath();
+  c.moveTo(-92, 145);
+  c.quadraticCurveTo(-96, 22, -46, 8);
+  c.lineTo(-20, 8);
+  c.lineTo(-4, 96);
+  c.lineTo(-4, 145);
+  c.closePath();
+  c.fill(); c.stroke();
+  // Right coat half
+  c.beginPath();
+  c.moveTo(92, 145);
+  c.quadraticCurveTo(96, 22, 46, 8);
+  c.lineTo(20, 8);
+  c.lineTo(4, 96);
+  c.lineTo(4, 145);
+  c.closePath();
+  c.fill(); c.stroke();
+
+  // Crisp coat lapel fold lines
+  c.strokeStyle = '#C4CCE0'; c.lineWidth = 4;
+  c.beginPath();
+  c.moveTo(-42, 12); c.lineTo(-52, 54); c.lineTo(-10, 86);
+  c.moveTo(42, 12);  c.lineTo(52, 54);  c.lineTo(10, 86);
+  c.stroke();
+
+  // Kedokteran Chest Pocket + Small Red Cross Emblem!
+  c.fillStyle = '#FFFFFF'; c.strokeStyle = INK; c.lineWidth = 4;
+  roundRectPath(c, 22, 74, 42, 34, 7); c.fill(); c.stroke();
+  c.fillStyle = '#E53946';
+  c.fillRect(39, 82, 8, 18);
+  c.fillRect(34, 87, 18, 8);
+
+  // STETHOSCOPE draped naturally around her neck!
+  c.save();
+  // Dark stethoscope tubing curving over shoulders
+  c.strokeStyle = '#252B3B';
+  c.lineWidth = 11;
+  c.lineCap = 'round';
+  c.beginPath();
+  c.moveTo(-36, 10);
+  c.bezierCurveTo(-56, 48, -50, 96, -34, 114);
+  c.moveTo(36, 10);
+  c.bezierCurveTo(56, 44, 52, 88, 36, 106);
+  c.stroke();
+  // Subtle highlight on tubing
+  c.strokeStyle = 'rgba(130, 150, 195, 0.45)';
+  c.lineWidth = 3;
+  c.beginPath();
+  c.moveTo(-38, 14); c.bezierCurveTo(-54, 48, -48, 92, -35, 110);
+  c.stroke();
+  // Silver circular chestpiece resting on left coat side!
+  c.fillStyle = '#D9E2F2'; c.strokeStyle = INK; c.lineWidth = 4.5;
+  c.beginPath(); c.arc(-34, 118, 14, 0, Math.PI * 2); c.fill(); c.stroke();
+  c.fillStyle = '#8A98B5';
+  c.beginPath(); c.arc(-34, 118, 6.5, 0, Math.PI * 2); c.fill();
+  // Silver binaural metal tips on right side
+  c.fillStyle = '#D9E2F2';
+  c.beginPath(); c.arc(35, 108, 7, 0, Math.PI * 2); c.fill(); c.stroke();
+  c.restore();
+
+  // Optional medical anatomy textbook held in arm!
+  if (holdBook) {
+    c.save();
+    c.translate(64, 112);
+    c.rotate(-0.18);
+    c.fillStyle = '#2D6B8E'; c.strokeStyle = INK; c.lineWidth = 5;
+    roundRectPath(c, -28, -36, 62, 76, 8); c.fill(); c.stroke();
+    c.fillStyle = '#FFFDF5';
+    c.fillRect(-16, -24, 38, 14);
+    c.fillStyle = '#FFE4D0'; c.strokeStyle = INK; c.lineWidth = 5;
+    c.beginPath(); c.ellipse(-20, 6, 18, 14, 0.2, 0, Math.PI * 2); c.fill(); c.stroke();
+    c.restore();
+  }
+  c.restore();
+
+  // Neck
+  c.fillStyle = '#F5C7AC'; c.strokeStyle = INK; c.lineWidth = lw * 0.75;
+  roundRectPath(c, -17, 64, 34, 26, 12); c.fill(); c.stroke();
+
+  // Head
+  c.save();
+  c.rotate(headTilt);
+
+  // Ears
+  c.fillStyle = '#FFE0C9'; c.strokeStyle = INK; c.lineWidth = lw;
+  c.beginPath(); c.arc(-92, 8, 16, 0, Math.PI * 2); c.arc(92, 8, 16, 0, Math.PI * 2); c.fill(); c.stroke();
+
+  // Face
+  const fg = c.createRadialGradient(-16, -20, 14, 0, 0, 106);
+  fg.addColorStop(0, '#FFF1E4'); fg.addColorStop(0.75, '#FFE4D0'); fg.addColorStop(1, '#F5C9AE');
+  c.fillStyle = fg; c.strokeStyle = INK; c.lineWidth = lw;
+  c.beginPath(); c.ellipse(0, -8, 93, 86, 0, 0, Math.PI * 2); c.fill(); c.stroke();
+
+  // Soft warm blush
+  if (blush > 0) {
+    for (const sx of [-52, 52]) {
+      const bg = c.createRadialGradient(sx, 26, 2, sx, 26, 22);
+      bg.addColorStop(0, `rgba(255, 124, 156, ${0.62 * blush})`);
+      bg.addColorStop(1, 'rgba(255, 124, 156, 0)');
+      c.fillStyle = bg;
+      c.beginPath(); c.ellipse(sx, 26, 22, 12, 0, 0, Math.PI * 2); c.fill();
+    }
+  }
+
+  // Gentle warm eyes (happy curved smile-eyes or warm amber-brown eyes looking at Palduy!)
+  for (const side of [-1, 1]) {
+    const ex = side * 38 + lookX * 7;
+    const ey = 3 + lookY * 4;
+    c.fillStyle = '#332018';
+    c.beginPath(); c.ellipse(ex, ey, 11.5, 13.5, 0, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#8C583A';
+    c.beginPath(); c.ellipse(ex, ey + 5, 7, 4.2, 0, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#FFFFFF';
+    c.beginPath(); c.arc(ex - 3.5, ey - 4.5, 3.8, 0, Math.PI * 2); c.arc(ex + 3, ey + 3.5, 1.8, 0, Math.PI * 2); c.fill();
+    c.strokeStyle = INK; c.lineWidth = 3.5; c.lineCap = 'round';
+    c.beginPath(); c.moveTo(ex + side * 11, ey - 5); c.lineTo(ex + side * 16, ey - 8); c.stroke();
+  }
+
+  // Soft eyebrows
+  c.strokeStyle = '#52301E'; c.lineWidth = 4; c.lineCap = 'round';
+  c.beginPath();
+  c.moveTo(-52, -22); c.quadraticCurveTo(-38, -28, -24, -23);
+  c.moveTo(24, -23);  c.quadraticCurveTo(38, -28, 52, -22);
+  c.stroke();
+
+  // Warm gentle smile
+  c.strokeStyle = INK; c.lineWidth = 4.6; c.lineCap = 'round';
+  c.beginPath(); c.moveTo(-14, 38); c.quadraticCurveTo(0, 52, 14, 38); c.stroke();
+
+  // Chestnut front bangs (soft side-part)
+  const fhg = c.createLinearGradient(0, -124, 0, 16);
+  fhg.addColorStop(0, '#8C593D'); fhg.addColorStop(0.55, '#6B3F28'); fhg.addColorStop(1, '#4A2817');
+  c.fillStyle = fhg; c.strokeStyle = INK; c.lineWidth = lw; c.lineJoin = 'round';
+  c.beginPath();
+  c.moveTo(-100, 12);
+  c.bezierCurveTo(-112, -76, -64, -122, 0, -122);
+  c.bezierCurveTo(64, -122, 112, -76, 100, 12);
+  c.quadraticCurveTo(84, -30, 56, -34);
+  c.quadraticCurveTo(18, -50, -14, -24);
+  c.quadraticCurveTo(-56, -42, -100, 12);
+  c.closePath();
+  c.fill(); c.stroke();
+
+  // Warm caramel hair highlight
+  c.strokeStyle = 'rgba(245, 200, 160, 0.36)'; c.lineWidth = 7.5; c.lineCap = 'round';
+  c.beginPath(); c.arc(0, -18, 78, -Math.PI * 0.74, -Math.PI * 0.36); c.stroke();
+
+  // Elegant cream-gold ribbon hair clip on left side
+  c.save();
+  c.translate(-56, -58); c.rotate(-0.35);
+  c.fillStyle = '#FFF2D6'; c.strokeStyle = INK; c.lineWidth = 4.2;
+  roundRectPath(c, -20, -9, 40, 18, 9); c.fill(); c.stroke();
+  c.fillStyle = '#E8B866';
+  c.beginPath(); c.arc(0, 0, 5.5, 0, Math.PI * 2); c.fill();
+  c.restore();
+
+  c.restore();
+  c.restore();
+}
+
+// ===== 3D PERSPECTIVE CAMPUS CORRIDOR ("FAKULTAS KEDOKTERAN") =====
+function drawCampusCorridor3D(c, opts = {}) {
+  const { panX = 0, zoom = 1 } = opts;
+  c.save();
+  c.translate(W / 2 + panX, H * 0.5);
+  c.scale(zoom, zoom);
+  c.translate(-W / 2, -H * 0.5);
+
+  // Sunlit exterior sky & lush campus courtyard visible on right
+  const sky = c.createLinearGradient(0, 0, 0, H * 0.62);
+  sky.addColorStop(0, '#8AD0FF');
+  sky.addColorStop(0.55, '#DDF2FF');
+  sky.addColorStop(1, '#FFF4DA');
+  c.fillStyle = sky;
+  c.fillRect(-520, -140, W + 1040, H + 280);
+
+  // Distant sunlit campus trees
+  c.fillStyle = '#6FB56B';
+  for (const [tx, ty, tr] of [[-120, 820, 170], [180, 780, 190], [640, 760, 210], [1050, 790, 220], [1340, 820, 190]]) {
+    c.beginPath(); c.arc(tx, ty, tr, 0, Math.PI * 2); c.fill();
+  }
+  c.fillStyle = '#9AD68B';
+  for (const [tx, ty, tr] of [[140, 730, 110], [600, 700, 130], [1020, 725, 135]]) {
+    c.beginPath(); c.arc(tx, ty, tr, 0, Math.PI * 2); c.fill();
+  }
+
+  // 3D Corridor Ceiling overhanging top
+  const cg = c.createLinearGradient(0, -100, 0, 420);
+  cg.addColorStop(0, '#E6D6C0'); cg.addColorStop(1, '#F8EFE0');
+  c.fillStyle = cg;
+  c.beginPath();
+  c.moveTo(-520, -140); c.lineTo(W + 520, -140); c.lineTo(W + 460, 420); c.lineTo(-460, 420);
+  c.closePath(); c.fill();
+  c.strokeStyle = 'rgba(130, 102, 72, 0.25)'; c.lineWidth = 4; c.stroke();
+
+  // 3D Corridor Architectural Columns & Arches receding across width
+  for (const px of [-320, 75, 520, 965, 1380]) {
+    // Column shadow
+    c.fillStyle = 'rgba(105, 84, 62, 0.14)';
+    c.fillRect(px + 54, 340, 22, 860);
+    // Warm cream concrete pillar
+    const pg = c.createLinearGradient(px, 0, px + 68, 0);
+    pg.addColorStop(0, '#F5EBDC'); pg.addColorStop(0.65, '#E3D3BC'); pg.addColorStop(1, '#CBB79C');
+    c.fillStyle = pg; c.strokeStyle = 'rgba(110, 86, 60, 0.35)'; c.lineWidth = 3.5;
+    c.fillRect(px, 310, 68, 890);
+    c.strokeRect(px, 310, 68, 890);
+    // Pillar capital molding
+    c.fillStyle = '#FFF7EA';
+    roundRectPath(c, px - 10, 296, 88, 26, 6); c.fill(); c.stroke();
+  }
+
+  // Overhead Campus Building Signboard: "FAKULTAS KEDOKTERAN" (revealed cleanly on pan right!)
+  c.save();
+  const sx = 895, sy = 365;
+  c.fillStyle = 'rgba(30, 20, 40, 0.22)';
+  roundRectPath(c, sx - 252, sy - 44, 512, 98, 16); c.fill();
+
+  const sg = c.createLinearGradient(sx - 256, sy - 50, sx + 256, sy + 48);
+  sg.addColorStop(0, '#1C4D5C'); sg.addColorStop(1, '#133542');
+  c.fillStyle = sg; c.strokeStyle = '#E6C97A'; c.lineWidth = 5;
+  roundRectPath(c, sx - 256, sy - 50, 512, 96, 16); c.fill(); c.stroke();
+
+  // Crisp White+Red Medical Cross Emblem on Left of Sign
+  c.fillStyle = '#FFFFFF';
+  c.beginPath(); c.arc(sx - 196, sy - 2, 26, 0, Math.PI * 2); c.fill();
+  c.fillStyle = '#E53946';
+  c.fillRect(sx - 202, sy - 16, 12, 28);
+  c.fillRect(sx - 210, sy - 8, 28, 12);
+
+  c.fillStyle = '#FFFFFF';
+  c.textAlign = 'left'; c.textBaseline = 'middle';
+  c.font = `800 31px ${FONT_UI}`;
+  c.fillText('FAKULTAS KEDOKTERAN', sx - 154, sy - 10);
+  c.fillStyle = '#CFE8EF';
+  c.font = `600 20px ${FONT_UI}`;
+  c.fillText('GEDUNG B  ·  KAMPUS UTAMA', sx - 154, sy + 20);
+  c.restore();
+
+  // 3D Perspective Sunlit Tiled Corridor Floor
+  const flg = c.createLinearGradient(0, 1140, 0, H + 120);
+  flg.addColorStop(0, '#E8DAC6'); flg.addColorStop(0.55, '#D2BFAA'); flg.addColorStop(1, '#AE977F');
+  c.fillStyle = flg;
+  c.fillRect(-520, 1140, W + 1040, H - 1000);
+
+  // Perspective floor tile lines
+  c.strokeStyle = 'rgba(110, 86, 62, 0.20)'; c.lineWidth = 3;
+  for (let i = -7; i <= 7; i++) {
+    c.beginPath(); c.moveTo(540 + i * 110, 1140); c.lineTo(540 + i * 280, H + 100); c.stroke();
+  }
+  for (const fy of [1215, 1320, 1460, 1640]) {
+    c.beginPath(); c.moveTo(-520, fy); c.lineTo(W + 520, fy); c.stroke();
+  }
+
+  // Soft sunlit floor rays
+  c.fillStyle = 'rgba(255, 248, 214, 0.24)';
+  c.beginPath();
+  c.moveTo(200, 1140); c.lineTo(520, 1140); c.lineTo(260, H); c.lineTo(-160, H);
+  c.closePath(); c.fill();
+  c.beginPath();
+  c.moveTo(760, 1140); c.lineTo(1060, 1140); c.lineTo(820, H); c.lineTo(440, H);
+  c.closePath(); c.fill();
+
+  c.restore();
+}
+
+// Offscreen canvas for Scene 10 & 11 fast single-pass color-drain desaturation!
+const s10Canvas = document.createElement('canvas');
+s10Canvas.width = W; s10Canvas.height = H;
+const s10Ctx = s10Canvas.getContext('2d');
+
+// SCENE 9 (49-56s): WHATSAPP TWIST!
+// 1) "Haha santai Nar, udah gua unblock kok." (false relief!)
+// 2) "Cuma kemarin cewek gua sempet nanya siapa yang like, jadi gua private bentar." (GUT PUNCH!)
+function renderScene9(c, localT) {
+  drawBlurredBedroomBackdrop(c, 49 + localT, false);
+
+  const msg1T = 0.25;  // 49.25s: brief relief!
+  const type2Start = 2.00;
+  const msg2T = 2.95;  // 51.95s: THE PLOT TWIST!
+
+  const messages = [{
+    from: 'me',
+    text: FINAL_MSG,
+    time: '21.30',
+    status: 'check2_blue',
+    pop: 1,
+    launchP: 1,
+  }];
+
+  if (localT >= msg1T) {
+    messages.push({
+      from: 'them',
+      text: 'Haha santai Nar, udah gua unblock kok.',
+      time: '21.32',
+      pop: clamp((localT - msg1T) / 0.32, 0, 1),
+      launchP: 1,
+    });
+  }
+  if (localT >= msg2T) {
+    messages.push({
+      from: 'them',
+      text: 'Cuma kemarin cewek gua sempet nanya siapa yang like, jadi gua private bentar.',
+      time: '21.32',
+      pop: clamp((localT - msg2T) / 0.36, 0, 1),
+      launchP: 1,
+    });
+  }
+
+  // Keep ALL 3 bubbles smoothly visible & crystal readable!
+  const scroll1 = easeOutCubic(invLerp(msg1T, msg1T + 0.45, localT)) * 22;
+  const scroll2 = easeOutCubic(invLerp(msg2T, msg2T + 0.45, localT)) * 42;
+  const scrollExtra = scroll1 + scroll2;
+
+  // Camera gently pushes in toward Bubble 2 ("cewek gua") as cold dread sinks in!
+  const zoom = lerp(1.0, 1.15, easeInOutCubic(invLerp(0.5, 6.6, localT)));
+  const focusY = lerp(H * 0.46, H * 0.52, easeInOutCubic(invLerp(2.8, 6.6, localT)));
+
+  c.save();
+  c.translate(W / 2, H * 0.46);
+  c.scale(zoom, zoom);
+  c.translate(-W / 2, -focusY);
+
+  drawPhoneFrame(c, 110, 125, 860, 1345, '21:32', (sc, sw, sh) => {
+    drawWhatsAppScreen(sc, sw, sh, {
+      headerStatus: (localT >= type2Start && localT < msg2T) ? 'mengetik...' : 'online',
+      messages,
+      showTypingBubble: (localT >= type2Start && localT < msg2T),
+      inputText: '',
+      showKeyboard: false,
+      scrollExtra,
+      t: 49 + localT,
+    });
+  }, { lightStatusBar: true, glossPos: 0.4 + (localT / 7) * 0.4 });
+  c.restore();
+
+  // Cold slate-blue heartbreak chill creeping in right after "cewek gua"!
+  if (localT >= msg2T) {
+    const chill = easeOutCubic(clamp((localT - msg2T) / 1.8, 0, 1));
+    const cg = c.createRadialGradient(W / 2, H * 0.50, 200, W / 2, H * 0.50, 1080);
+    cg.addColorStop(0, 'rgba(30, 48, 82, 0)');
+    cg.addColorStop(1, `rgba(18, 28, 56, ${0.58 * chill})`);
+    c.fillStyle = cg;
+    c.fillRect(0, 0, W, H);
+  }
+}
+
+// SCENE 10 (56-62s): 3D CORRIDOR PINK FAKE-OUT -> PAN RIGHT TO PACAR KEDOKTERAN REVEAL + COLOR DRAIN!
+function renderScene10(c, localT) {
+  // 0.0..2.2s: Dreamy pink shoujo POV of Palduy ONLY (Pacar Kedokteran completely off-screen right!)
+  // 2.2..4.3s: Camera pans RIGHT revealing Pacar Kedokteran beside him under FAKULTAS KEDOKTERAN!
+  // 3.4..5.6s: Warm pink & color drains smoothly into cold desaturated grey-blue!
+  const panP = easeInOutCubic(invLerp(2.1, 4.3, localT));
+  const drainP = easeInOutCubic(invLerp(3.3, 5.5, localT));
+
+  // Render full color scene into s10Ctx first (fast single-pass desaturation!)
+  s10Ctx.clearRect(0, 0, W, H);
+
+  const camPanX = lerp(230, -255, panP);
+  const camZoom = lerp(1.12, 1.0, panP);
+
+  drawCampusCorridor3D(s10Ctx, { panX: camPanX * 0.65, zoom: camZoom });
+
+  // Waist-up cinematic framing reaching cleanly to bottom edge (ZERO floating torso cutoff!)
+  s10Ctx.save();
+  s10Ctx.translate(W / 2 + camPanX, H * 0.62);
+  s10Ctx.scale(camZoom, camZoom);
+  s10Ctx.translate(-W / 2, -H * 0.62);
+
+  // Soft golden-pink shoujo halo behind Palduy (fades out as color drains!)
+  const pinkAlpha = 1 - drainP;
+  if (pinkAlpha > 0.02) {
+    const halo = s10Ctx.createRadialGradient(310, 1210, 60, 310, 1210, 460);
+    halo.addColorStop(0, `rgba(255, 232, 245, ${0.68 * pinkAlpha})`);
+    halo.addColorStop(1, 'rgba(255, 232, 245, 0)');
+    s10Ctx.fillStyle = halo;
+    s10Ctx.beginPath(); s10Ctx.arc(310, 1210, 460, 0, Math.PI * 2); s10Ctx.fill();
+  }
+
+  // Palduy (casual hoodie, smiling warmly RIGHTWARD toward his girlfriend — extends cleanly to bottom!)
+  const bob = Math.sin(localT * 2.4) * 5;
+  drawPalduy(s10Ctx, 310, 1345 + bob, 2.38, {
+    lookX: lerp(0.15, 0.85, panP),
+    blush: 0.42,
+    mouth: 'big_smile',
+    shirtMode: 'casual',
+    headTilt: lerp(0.01, 0.04, panP),
+    warmRim: 0.75 * pinkAlpha,
+    lensGlint: (localT * 0.4) % 1,
+  });
+
+  // Cute iced coffee cup Palduy holds out toward his girlfriend
+  s10Ctx.save();
+  s10Ctx.translate(588, 1465 + bob * 0.7);
+  s10Ctx.fillStyle = '#D9A066'; s10Ctx.strokeStyle = INK; s10Ctx.lineWidth = 6;
+  roundRectPath(s10Ctx, -28, -42, 56, 84, 12); s10Ctx.fill(); s10Ctx.stroke();
+  s10Ctx.fillStyle = '#FFFDF5';
+  roundRectPath(s10Ctx, -33, -52, 66, 16, 7); s10Ctx.fill(); s10Ctx.stroke();
+  s10Ctx.strokeStyle = '#38A878'; s10Ctx.lineWidth = 7;
+  s10Ctx.beginPath(); s10Ctx.moveTo(8, -52); s10Ctx.lineTo(18, -86); s10Ctx.stroke();
+  s10Ctx.restore();
+
+  // PACAR PALDUY (ANAK KEDOKTERAN!) off-screen in S10a, cleanly revealed in S10b!
+  drawPacarKedokteran(s10Ctx, 965, 1355 - bob * 0.7, 2.32, {
+    lookX: -0.78,
+    blush: 0.48,
+    headTilt: -0.04 + Math.sin(localT * 2) * 0.015,
+    hairSway: Math.sin(localT * 2.1) * 0.5,
+    holdBook: true,
+  });
+
+  // Warm heart floating between Palduy & his Kedokteran girlfriend!
+  if (panP > 0.35) {
+    const ha = invLerp(0.35, 0.85, panP) * 0.90;
+    drawHeart(s10Ctx, 638, 1025 + Math.sin(localT * 3) * 8, 25, '#FF6B9E', '#FFFFFF', 3.8, ha);
+  }
+  s10Ctx.restore();
+
+  // Dreamy shoujo pink wash & sparkles during the fake-out (draining to 0!)
+  if (pinkAlpha > 0.02) {
+    const pg = s10Ctx.createLinearGradient(0, 0, 0, H);
+    pg.addColorStop(0, `rgba(255, 178, 214, ${0.42 * pinkAlpha})`);
+    pg.addColorStop(1, `rgba(240, 140, 190, ${0.34 * pinkAlpha})`);
+    s10Ctx.fillStyle = pg;
+    s10Ctx.fillRect(0, 0, W, H);
+
+    for (let i = 0; i < 12; i++) {
+      const sx = 80 + hash(i * 31.3) * 920;
+      const sy = 260 + hash(i * 17.9) * 1100 - localT * 24;
+      drawSparkle(s10Ctx, sx, sy, 14 + hash(i * 5.7) * 18, '#FFF7C2', pinkAlpha * 0.85, localT + i);
+    }
+  }
+
+  // Single-pass progressive desaturation (1.0 -> 0.18!) — blazing fast!
+  const sat = lerp(1.0, 0.18, drainP);
+  const brt = lerp(1.0, 0.88, drainP);
+  c.save();
+  if (drainP > 0.02) {
+    c.filter = `saturate(${sat.toFixed(2)}) brightness(${brt.toFixed(2)})`;
+  }
+  c.drawImage(s10Canvas, 0, 0);
+  c.restore();
+
+  // Cold melancholic vignette settling in as pink drains out
+  if (drainP > 0.05) {
+    const mv = c.createRadialGradient(W / 2, H * 0.5, 200, W / 2, H * 0.5, 1080);
+    mv.addColorStop(0, 'rgba(20, 30, 52, 0)');
+    mv.addColorStop(1, `rgba(14, 20, 38, ${0.52 * drainP})`);
+    c.fillStyle = mv;
+    c.fillRect(0, 0, W, H);
+  }
+}
+
+// SCENE 11 (62-67.5s): Close-up Nara patah hati di koridor pudar — mata redup + setetes air mata!
+function renderScene11(c, localT) {
+  const p = clamp(localT / 5.5, 0, 1);
+
+  // Blurred cold desaturated corridor behind Nara
+  s10Ctx.clearRect(0, 0, W, H);
+  drawCampusCorridor3D(s10Ctx, { panX: -80, zoom: 1.25 });
+
+  bgHalfCtx.clearRect(0, 0, HW, HH);
+  bgHalfCtx.drawImage(s10Canvas, 0, 0, HW, HH);
+  c.save();
+  c.filter = 'blur(10px) saturate(0.22) brightness(0.76)';
+  c.drawImage(bgHalf, -24, -24, W + 48, H + 48);
+  c.restore();
+
+  // Deep melancholic slate-violet atmospheric wash
+  const bg = c.createRadialGradient(W / 2, H * 0.48, 120, W / 2, H * 0.48, 1100);
+  bg.addColorStop(0, 'rgba(38, 42, 74, 0.15)');
+  bg.addColorStop(1, 'rgba(12, 14, 30, 0.72)');
+  c.fillStyle = bg;
+  c.fillRect(0, 0, W, H);
+
+  // Close-up of Nara — sad glossy eyes + single tear rolling down cheek!
+  const zoom = lerp(1.0, 1.07, easeInOutCubic(p));
+  c.save();
+  c.translate(W / 2, H * 0.55);
+  c.scale(zoom, zoom);
+  c.translate(-W / 2, -H * 0.55);
+
+  drawNara(c, W / 2, 1285, 3.45, {
+    lookX: 0.05,
+    lookY: 0.25,
+    eyeMode: 'sad',
+    browMode: 'sad',
+    mouth: 'sad',
+    blush: 0.25,
+    gloom: 0.35,
+    showBody: true,
+    shirtMode: 'ospek',
+    showBackHairLong: true,
+    headTilt: lerp(-0.02, -0.06, easeInOutCubic(p)),
+    hairSway: Math.sin(localT * 1.4) * 0.35,
+    time: 62 + localT,
+  });
+
+  // Single glistening tear swelling & rolling gently down Nara's right cheek!
+  const tearP = easeInOutCubic(invLerp(0.85, 4.4, localT));
+  if (localT >= 0.65) {
+    const tearA = clamp((localT - 0.65) / 0.45, 0, 0.92);
+    const tx = W / 2 + 134;
+    const ty = lerp(1312, 1464, tearP);
+    c.strokeStyle = `rgba(210, 238, 255, ${0.42 * tearA})`;
+    c.lineWidth = 6; c.lineCap = 'round';
+    c.beginPath(); c.moveTo(tx, 1306); c.lineTo(tx, ty); c.stroke();
+    drawSweatDrop(c, tx, ty, lerp(0.55, 0.95, clamp(tearP * 1.5, 0, 1)), tearA);
+  }
+  c.restore();
+
+  // Slowly drifting faded pale petals (color drained out of shoujo petals!)
+  for (let i = 0; i < 14; i++) {
+    const px = (hash(i * 29.7) * W + Math.sin(localT * 0.9 + i) * 45 + W) % W;
+    const py = (hash(i * 13.1) * H + localT * (48 + hash(i) * 28)) % H;
+    c.save();
+    c.translate(px, py);
+    c.rotate(localT * 0.7 + i);
+    c.fillStyle = i % 2 === 0 ? 'rgba(215, 200, 218, 0.45)' : 'rgba(180, 190, 215, 0.38)';
+    c.beginPath(); c.ellipse(0, 0, 11, 5.5, 0, 0, Math.PI * 2); c.fill();
+    c.restore();
+  }
+}
+
+// SCENE 12 (67.5-72.0s): Melancholic Alternate Sad Ending Closing Card — "TAMAT"
+function renderScene12(c, localT) {
+  const bg = c.createRadialGradient(W / 2, H / 2, 40, W / 2, H / 2, 1140);
+  bg.addColorStop(0, '#1D1D38');
+  bg.addColorStop(0.55, '#111126');
+  bg.addColorStop(1, '#070712');
+  c.fillStyle = bg;
+  c.fillRect(0, 0, W, H);
+
+  // Slowly falling pale petals & dim starlight
+  for (let i = 0; i < 18; i++) {
+    const px = (hash(i * 23.1) * W + Math.sin(localT * 0.6 + i) * 30 + W) % W;
+    const py = (hash(i * 41.7) * H + localT * (26 + hash(i) * 18)) % H;
+    const a = 0.20 + 0.35 * Math.abs(Math.sin(localT * 2.2 + i));
+    c.save();
+    c.translate(px, py);
+    c.rotate(localT * 0.5 + i);
+    c.fillStyle = `rgba(215, 205, 232, ${a})`;
+    c.beginPath(); c.ellipse(0, 0, 9, 4.5, 0, 0, Math.PI * 2); c.fill();
+    c.restore();
+  }
+
+  const fadeIn = easeOutCubic(clamp(localT / 0.85, 0, 1));
+  const tagIn = easeOutCubic(clamp((localT - 1.0) / 0.9, 0, 1));
+  const fadeOut = localT > 3.9 ? clamp((4.5 - localT) / 0.6, 0, 1) : 1;
+
+  c.save();
+  c.globalAlpha = fadeIn * fadeOut;
+  c.translate(W / 2, H / 2 - 48);
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+
+  c.shadowColor = 'rgba(185, 205, 255, 0.35)';
+  c.shadowBlur = 42;
+  c.font = `700 126px ${FONT_DISPLAY}`;
+  c.strokeStyle = '#0D0B1C';
+  c.lineWidth = 20;
+  c.lineJoin = 'round';
+  c.strokeText('TAMAT', 0, 0);
+  c.fillStyle = '#EEF0FF';
+  c.fillText('TAMAT', 0, 0);
+
+  c.shadowColor = 'transparent';
+  c.font = `700 34px ${FONT_UI}`;
+  c.fillStyle = 'rgba(205, 212, 238, 0.82)';
+  c.fillText('"Satu Kelompok"  ·  Sad Ending', 0, 108);
+
+  c.strokeStyle = 'rgba(170, 185, 230, 0.42)';
+  c.lineWidth = 3.5; c.lineCap = 'round';
+  c.beginPath(); c.moveTo(-130, 156); c.lineTo(130, 156); c.stroke();
+
+  c.globalAlpha = tagIn * fadeOut;
+  c.font = `600 32px ${FONT_UI}`;
+  c.fillStyle = 'rgba(255, 188, 212, 0.86)';
+  c.fillText('— cuma satu kelompok, beda cerita.', 0, 212);
+  c.restore();
+}
+
+// ===== SCENE SCHEDULE & MOTIVATED TRANSITIONS (72s TOTAL) =====
+const SCENES = [
+  { start: 0,    end: 5,    fn: renderScene1 },
+  { start: 5,    end: 10,   fn: renderScene2 },
+  { start: 10,   end: 15,   fn: renderScene3 },
+  { start: 15,   end: 22,   fn: renderScene4 },
+  { start: 22,   end: 30,   fn: renderScene5 },
+  { start: 30,   end: 36,   fn: renderScene6 },
+  { start: 36,   end: 44,   fn: renderScene7 },
+  { start: 44,   end: 49,   fn: renderScene8 },
+  { start: 49,   end: 56,   fn: renderScene9 },
+  { start: 56,   end: 62,   fn: renderScene10 },
+  { start: 62,   end: 67.5, fn: renderScene11 },
+  { start: 67.5, end: 72,   fn: renderScene12 },
+];
+
+const TRANSITIONS = [
+  { at: 5.0,  dur: 0.36, type: 'zoom_morph', ax: 540, ay: 1120, outScale: 1.35, inScale: 0.90 },
+  { at: 10.0, dur: 0.46, type: 'frosted_wipe' },
+  { at: 15.0, dur: 0.56, type: 'morning_fade' },
+  { at: 22.0, dur: 0.54, type: 'cross_dissolve' },
+  { at: 30.0, dur: 0.54, type: 'night_wipe' },
+  { at: 56.0, dur: 0.56, type: 'morning_fade' },
+  { at: 62.0, dur: 0.56, type: 'cross_dissolve' },
+  { at: 67.5, dur: 0.72, type: 'cross_dissolve' },
+];
+
+function drawTransition(c, tr, p, idxA, idxB, t) {
+  const sA = SCENES[idxA];
+  const sB = SCENES[idxB];
+  const ep = easeInOutCubic(p);
+
+  ctxA.clearRect(0, 0, W, H);
+  ctxB.clearRect(0, 0, W, H);
+  sA.fn(ctxA, clamp(t - sA.start, 0, sA.end - sA.start));
+  sB.fn(ctxB, clamp(t - sB.start, 0, sB.end - sB.start));
+
+  if (tr.type === 'zoom_morph') {
+    const scA = lerp(1.0, tr.outScale, ep);
+    const scB = lerp(tr.inScale, 1.0, ep);
+    c.save();
+    c.translate(tr.ax, tr.ay); c.scale(scA, scA); c.translate(-tr.ax, -tr.ay);
+    c.globalAlpha = 1 - ep; c.drawImage(layerA, 0, 0);
+    c.restore();
+    c.save();
+    c.translate(W / 2, H / 2); c.scale(scB, scB); c.translate(-W / 2, -H / 2);
+    c.globalAlpha = ep; c.drawImage(layerB, 0, 0);
+    c.restore();
+  } else if (tr.type === 'frosted_wipe' || tr.type === 'night_wipe') {
+    c.drawImage(layerA, 0, 0);
+    const cutX = W * (1 - ep);
+    c.save();
+    c.beginPath(); c.rect(cutX, 0, W - cutX, H); c.clip();
+    c.drawImage(layerB, 0, 0);
+    c.restore();
+    const glow = c.createLinearGradient(cutX - 48, 0, cutX + 48, 0);
+    glow.addColorStop(0, 'rgba(180, 170, 255, 0)');
+    glow.addColorStop(0.5, 'rgba(225, 220, 255, 0.65)');
+    glow.addColorStop(1, 'rgba(180, 170, 255, 0)');
+    c.fillStyle = glow;
+    c.fillRect(cutX - 48, 0, 96, H);
+  } else if (tr.type === 'morning_fade' || tr.type === 'pink_bloom') {
+    c.save(); c.globalAlpha = 1 - ep; c.drawImage(layerA, 0, 0); c.restore();
+    c.save(); c.globalAlpha = ep;     c.drawImage(layerB, 0, 0); c.restore();
+    const bloom = Math.sin(Math.PI * ep);
+    c.fillStyle = tr.type === 'morning_fade'
+      ? `rgba(225, 240, 255, ${bloom * 0.58})`
+      : `rgba(255, 200, 232, ${bloom * 0.55})`;
+    c.fillRect(0, 0, W, H);
+  } else {
+    c.save(); c.globalAlpha = 1 - ep; c.drawImage(layerA, 0, 0); c.restore();
+    c.save(); c.globalAlpha = ep;     c.drawImage(layerB, 0, 0); c.restore();
+  }
+}
+
+window.renderFrame = function(frameIdx, options = {}) {
+  const t = frameIdx / FPS;
+  const showSub = options.showSubtitle !== false;
+
+  ctx.clearRect(0, 0, W, H);
+
+  let inTrans = false;
+  for (let i = 0; i < TRANSITIONS.length; i++) {
+    const tr = TRANSITIONS[i];
+    const tStart = tr.at - tr.dur / 2;
+    const tEnd = tr.at + tr.dur / 2;
+    if (t >= tStart && t <= tEnd) {
+      const idxB = SCENES.findIndex(s => Math.abs(s.start - tr.at) < 0.01);
+      const idxA = Math.max(0, idxB - 1);
+      drawTransition(ctx, tr, (t - tStart) / tr.dur, idxA, idxB, t);
+      inTrans = true;
+      break;
+    }
+  }
+
+  if (!inTrans) {
+    let idx = SCENES.findIndex(s => t >= s.start && t < s.end);
+    if (idx === -1) idx = SCENES.length - 1;
+    SCENES[idx].fn(ctx, t - SCENES[idx].start);
+  }
+
+  // Subtle opening fade-in
+  if (t < 0.25) {
+    ctx.fillStyle = `rgba(13, 10, 26, ${1 - t / 0.25})`;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  if (showSub) {
+    drawSubtitle(ctx, t);
+  }
+  return true;
+};
+
+window.renderFrame(0);
+</script>
+</body>
+</html>

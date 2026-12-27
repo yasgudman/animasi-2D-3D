@@ -1,0 +1,15 @@
+# Build & render intermediates
+**/build/
+**/output/
+__pycache__/
+*.pyc
+.DS_Store
+
+# Environment & secrets (never commit!)
+.env
+.env.*
+*.key
+*.pem
+
+# Temporary Chrome profiles
+chrome_cdp_*
