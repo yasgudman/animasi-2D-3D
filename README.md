@@ -68,9 +68,21 @@ Setiap episode di bawah ini dirender **100% secara prosedural dari kode** (tanpa
       <a href="projects/Satu_Kelompok_Part3_4_SadEnding">📂 Source</a>
     </td>
   </tr>
+  <tr>
+    <td align="center" width="25%">
+      <img src="projects/Demi_Kulkas_Emak/previews/contact-sheet-final-render.png" width="200" alt="Demi Kulkas Emak final render contact sheet" />
+      <br /><strong>Demi Kulkas Emak</strong>
+      <br /><sub>92.4s · 24 Scene · Stickman 2D-in-3D</sub>
+      <br /><br />
+      <a href="projects/Demi_Kulkas_Emak/render/Demi_Kulkas_Emak_1080x1920.mp4">▶️ Full Render (1080×1920)</a>
+      <br />
+      <a href="projects/Demi_Kulkas_Emak/previews/character-sheet.png">🖼️ Character Sheet</a> ·
+      <a href="projects/Demi_Kulkas_Emak">📂 Source</a>
+    </td>
+  </tr>
 </table>
 
-> 💡 **Full HD 1080×1920 @ 30fps MP4** untuk seluruh 4 episode tersedia di [**GitHub Release v1.0.0**](https://github.com/yasgudman/animasi-2D-3D/releases/tag/v1.0.0), sementara seluruh source code, font lokal, dan raw VO sudah ikut disertakan di repo ini agar bisa langsung di-reproduce secara offline.
+> 💡 **Full HD 1080×1920 @ 30fps MP4** untuk 4 episode pertama tersedia di [**GitHub Release v1.0.0**](https://github.com/yasgudman/animasi-2D-3D/releases/tag/v1.0.0). Render penuh *Demi Kulkas Emak* dan seluruh source serta aset audionya tersedia langsung di folder proyek.
 
 ### 📋 Ringkasan Episode
 
@@ -80,6 +92,7 @@ Setiap episode di bawah ini dirender **100% secara prosedural dari kode** (tanpa
 | [**Satu Kelompok — Part 1 v3**](projects/Satu_Kelompok_Part1_v3) | `35.0s` | 10 | Gemini TTS VO | Procedural Lo-Fi/Pop BGM + UI SFX | Transisi kamera 2D-in-3D (`zoom_morph`, `whip_pan`), UI chat interaktif, animasi ekspresi chibi |
 | [**Satu Kelompok — Part 3 & 4 (Happy)**](projects/Satu_Kelompok_Part3_4) | `60.0s` | 12 | Gemini TTS `Leda` (Female) | Warm Indie/Pop BGM + typing/notif/heartbeat SFX | Animasi ketik-hapus-kirim chat WhatsApp real-time, 12 scene sinematik |
 | [**Satu Kelompok — Part 3 & 4 (Sad)**](projects/Satu_Kelompok_Part3_4_SadEnding) | `72.0s` | 11 | Gemini TTS `Leda` (Female) | Melancholy Piano/Synth + heartbeat & crack SFX | Forced word-level Whisper subtitle lock (`118+` kata), transisi emosional koridor kampus |
+| [**Demi Kulkas Emak**](projects/Demi_Kulkas_Emak) | `92.4s` | 24 | Gemini TTS `Puck` | 3 mood musik prosedural + 14 SFX | Rig stickman 2D-in-3D, 4 karakter, 7 ekspresi, subtitle tersinkron |
 
 ---
 
@@ -212,7 +225,8 @@ animasi-2D-3D/
     ├── Puasa_Setengah_Hari_CBR150R/       # Episode CBR 150R (50s, 8 scene, Puck VO)
     ├── Satu_Kelompok_Part1_v3/            # Episode Satu Kelompok Part 1 (35s, 10 scene)
     ├── Satu_Kelompok_Part3_4/             # Episode Satu Kelompok Part 3-4 Happy (60s, 12 scene)
-    └── Satu_Kelompok_Part3_4_SadEnding/   # Episode Satu Kelompok Part 3-4 Sad (72s, 11 scene)
+    ├── Satu_Kelompok_Part3_4_SadEnding/   # Episode Satu Kelompok Part 3-4 Sad (72s, 11 scene)
+    └── Demi_Kulkas_Emak/                 # Episode stickman 2D-in-3D (92s, 24 scene)
 ```
 
 ---

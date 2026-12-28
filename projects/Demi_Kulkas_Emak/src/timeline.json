@@ -1,0 +1,126 @@
+{
+  "fps": 30,
+  "pad": 6,
+  "lines": [
+    {
+      "audio": "vo/vo01.wav",
+      "voFrames": 113,
+      "duration": 125
+    },
+    {
+      "audio": "vo/vo02.wav",
+      "voFrames": 39,
+      "duration": 51
+    },
+    {
+      "audio": "vo/vo03.wav",
+      "voFrames": 125,
+      "duration": 137
+    },
+    {
+      "audio": "vo/vo04.wav",
+      "voFrames": 103,
+      "duration": 115
+    },
+    {
+      "audio": "vo/vo05.wav",
+      "voFrames": 64,
+      "duration": 76
+    },
+    {
+      "audio": "vo/vo06.wav",
+      "voFrames": 107,
+      "duration": 119
+    },
+    {
+      "audio": "vo/vo07.wav",
+      "voFrames": 86,
+      "duration": 98
+    },
+    {
+      "audio": "vo/vo08.wav",
+      "voFrames": 66,
+      "duration": 78
+    },
+    {
+      "audio": "vo/vo09.wav",
+      "voFrames": 102,
+      "duration": 114
+    },
+    {
+      "audio": "vo/vo10.wav",
+      "voFrames": 102,
+      "duration": 114
+    },
+    {
+      "audio": "vo/vo11.wav",
+      "voFrames": 95,
+      "duration": 107
+    },
+    {
+      "audio": "vo/vo12.wav",
+      "voFrames": 133,
+      "duration": 145
+    },
+    {
+      "audio": "vo/vo13.wav",
+      "voFrames": 127,
+      "duration": 139
+    },
+    {
+      "audio": "vo/vo14.wav",
+      "voFrames": 138,
+      "duration": 150
+    },
+    {
+      "audio": "vo/vo15.wav",
+      "voFrames": 57,
+      "duration": 69
+    },
+    {
+      "audio": "vo/vo16.wav",
+      "voFrames": 121,
+      "duration": 133
+    },
+    {
+      "audio": "vo/vo17.wav",
+      "voFrames": 151,
+      "duration": 163
+    },
+    {
+      "audio": "vo/vo18.wav",
+      "voFrames": 73,
+      "duration": 85
+    },
+    {
+      "audio": "vo/vo19.wav",
+      "voFrames": 130,
+      "duration": 142
+    },
+    {
+      "audio": "vo/vo20.wav",
+      "voFrames": 99,
+      "duration": 111
+    },
+    {
+      "audio": "vo/vo21.wav",
+      "voFrames": 128,
+      "duration": 140
+    },
+    {
+      "audio": "vo/vo22.wav",
+      "voFrames": 76,
+      "duration": 88
+    },
+    {
+      "audio": "vo/vo23.wav",
+      "voFrames": 157,
+      "duration": 169
+    },
+    {
+      "audio": "vo/vo24.wav",
+      "voFrames": 93,
+      "duration": 105
+    }
+  ]
+}
